@@ -12,7 +12,7 @@
   "entry": "index.html",
   "size": [1120, 760],
   // The backend queues the conversion jobs and runs the bundled programs (ffmpeg) and sharp.
-  "backend": { "entry": "server.ts" },
+  "backend": { "entry": "server.ts", "files": ["bin/ffmpeg"] },
   // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }

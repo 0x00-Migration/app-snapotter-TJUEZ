@@ -1,0 +1,302 @@
+// Upload storage and the job queue. Everything lives under one data folder:
+//   uploads/<id>/<name>   files being uploaded or waiting for a job
+//   outputs/<jobId>/<name> results
+//   state.json            the job list, so the history survives a restart
+import { randomUUID } from 'node:crypto'
+import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import {
+  type ImageSettings, type VideoSettings, JobError,
+  compressImage, convertVideo, mergePdfs,
+} from './convert'
+import { MIME, kindOf, outputName, safeName, type FileKind } from './formats'
+
+export type Tool = 'compress-image' | 'merge-pdf' | 'convert-video'
+export type Status = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+
+export interface UploadInfo { id: string; name: string; size: number; received: number; kind: FileKind; complete: boolean }
+
+export interface Job {
+  id: string
+  tool: Tool
+  batch: string | null
+  label: string
+  uploadIds: string[]
+  settings: Record<string, unknown>
+  status: Status
+  progress: number | null
+  createdAt: number
+  startedAt?: number
+  finishedAt?: number
+  error?: string
+  errorCode?: string
+  result?: { name: string; size: number; mime: string; details: Record<string, unknown> }
+}
+
+type Listener = (job: Job) => void
+
+export class Store {
+  readonly uploads = new Map<string, UploadInfo>()
+  readonly jobs = new Map<string, Job>()
+  private listeners = new Set<Listener>()
+  private running = 0
+  private runningVideo = 0
+  private controllers = new Map<string, AbortController>()
+  private lastEmit = new Map<string, number>()
+  private saveTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(readonly dir: string, private readonly options: { concurrency?: number; ffmpeg?: string } = {}) {
+    mkdirSync(join(dir, 'uploads'), { recursive: true })
+    mkdirSync(join(dir, 'outputs'), { recursive: true })
+  }
+
+  // ---- state ----
+  async load(): Promise<void> {
+    try {
+      const saved = JSON.parse(await readFile(join(this.dir, 'state.json'), 'utf8')) as { jobs: Job[] }
+      for (const job of saved.jobs) {
+        if (job.status === 'running' || job.status === 'queued') {
+          job.status = 'failed'
+          job.errorCode = 'interrupted'
+          job.error = 'The app was closed while this job was waiting or running. Add it again.'
+          job.finishedAt = Date.now()
+          job.progress = null
+        }
+        this.jobs.set(job.id, job)
+      }
+    } catch {
+      // first start, or an unreadable file: start with an empty history
+    }
+  }
+
+  private scheduleSave() {
+    if (this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      void this.saveNow()
+    }, 300)
+  }
+
+  async saveNow(): Promise<void> {
+    const body = JSON.stringify({ jobs: [...this.jobs.values()] })
+    const tmp = join(this.dir, 'state.json.tmp')
+    await writeFile(tmp, body)
+    await rename(tmp, join(this.dir, 'state.json'))
+  }
+
+  // ---- events ----
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(job: Job, force = true) {
+    const now = Date.now()
+    if (!force && now - (this.lastEmit.get(job.id) ?? 0) < 200) return
+    this.lastEmit.set(job.id, now)
+    for (const listener of this.listeners) listener(structuredClone(job))
+  }
+
+  // ---- uploads ----
+  uploadPath(id: string): string | null {
+    const info = this.uploads.get(id)
+    return info ? join(this.dir, 'uploads', id, info.name) : null
+  }
+
+  createUpload(name: string, size: number): UploadInfo {
+    const clean = safeName(name)
+    const id = randomUUID()
+    mkdirSync(join(this.dir, 'uploads', id), { recursive: true })
+    const info: UploadInfo = { id, name: clean, size, received: 0, kind: kindOf(clean), complete: size === 0 }
+    closeSync(openSync(join(this.dir, 'uploads', id, clean), 'w'))
+    this.uploads.set(id, info)
+    return info
+  }
+
+  /** Write one chunk at `offset`. Chunks may be retried: the same offset is simply written again. */
+  async writeChunk(id: string, offset: number, bytes: Uint8Array): Promise<UploadInfo> {
+    const info = this.uploads.get(id)
+    if (!info) throw new JobError('Unknown upload', 'not_found')
+    if (offset < 0 || offset + bytes.length > info.size) throw new JobError('Chunk is outside the announced file size', 'bad_chunk')
+    const fd = openSync(this.uploadPath(id)!, 'r+')
+    try {
+      writeSync(fd, bytes, 0, bytes.length, offset)
+    } finally {
+      closeSync(fd)
+    }
+    info.received = Math.max(info.received, offset + bytes.length)
+    info.complete = info.received >= info.size
+    return info
+  }
+
+  async removeUpload(id: string): Promise<void> {
+    this.uploads.delete(id)
+    await rm(join(this.dir, 'uploads', id), { recursive: true, force: true })
+  }
+
+  // ---- jobs ----
+  outputPath(job: Job): string | null {
+    return job.result ? join(this.dir, 'outputs', job.id, job.result.name) : null
+  }
+
+  add(input: { tool: Tool; uploadIds: string[]; settings: Record<string, unknown>; batch?: string | null }): Job {
+    const infos = input.uploadIds.map((id) => this.uploads.get(id))
+    if (infos.length === 0 || infos.some((info) => !info)) throw new JobError('Upload the file first.', 'bad_input')
+    for (const info of infos as UploadInfo[]) if (!info.complete) throw new JobError(`${info.name} has not finished uploading.`, 'bad_input')
+    const kinds = (infos as UploadInfo[]).map((info) => info.kind)
+    const wanted: FileKind = input.tool === 'compress-image' ? 'image' : input.tool === 'merge-pdf' ? 'pdf' : 'video'
+    if (kinds.some((kind) => kind !== wanted)) {
+      const label = { image: 'an image', pdf: 'a PDF', video: 'a video' }[wanted]
+      throw new JobError(`This tool needs ${label}, but the file is not ${label}.`, 'bad_input')
+    }
+    if (input.tool === 'merge-pdf' && infos.length < 2) throw new JobError('Choose at least two PDF files to merge.', 'bad_settings')
+    if (input.tool !== 'merge-pdf' && infos.length !== 1) throw new JobError('This tool takes one file per job.', 'bad_settings')
+    const names = (infos as UploadInfo[]).map((info) => info.name)
+    const job: Job = {
+      id: randomUUID(),
+      tool: input.tool,
+      batch: input.batch ?? null,
+      label: input.tool === 'merge-pdf' ? `${names[0]} + ${names.length - 1} more` : names[0],
+      uploadIds: input.uploadIds,
+      settings: input.settings,
+      status: 'queued',
+      progress: 0,
+      createdAt: Date.now(),
+    }
+    this.jobs.set(job.id, job)
+    this.emit(job)
+    this.scheduleSave()
+    queueMicrotask(() => this.pump())
+    return job
+  }
+
+  cancel(id: string): boolean {
+    const job = this.jobs.get(id)
+    if (!job) return false
+    if (job.status === 'queued') {
+      this.finish(job, 'cancelled', { error: 'Cancelled', errorCode: 'cancelled' })
+      return true
+    }
+    if (job.status === 'running') {
+      this.controllers.get(id)?.abort()
+      return true
+    }
+    return false
+  }
+
+  async remove(id: string): Promise<boolean> {
+    const job = this.jobs.get(id)
+    if (!job) return false
+    if (job.status === 'queued' || job.status === 'running') this.cancel(id)
+    this.jobs.delete(id)
+    await rm(join(this.dir, 'outputs', id), { recursive: true, force: true })
+    for (const uploadId of job.uploadIds) if (!this.inUse(uploadId)) await this.removeUpload(uploadId)
+    this.scheduleSave()
+    return true
+  }
+
+  private inUse(uploadId: string): boolean {
+    return [...this.jobs.values()].some((job) => job.uploadIds.includes(uploadId) && (job.status === 'queued' || job.status === 'running'))
+  }
+
+  list(): Job[] {
+    return [...this.jobs.values()].sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  /** Resolves when no job is queued or running (used by tests). */
+  async idle(): Promise<void> {
+    while ([...this.jobs.values()].some((job) => job.status === 'queued' || job.status === 'running')) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+  }
+
+  private pump() {
+    const limit = this.options.concurrency ?? 2
+    for (const job of this.list().reverse()) {
+      if (this.running >= limit) return
+      if (job.status !== 'queued') continue
+      // one video at a time: ffmpeg is the heavy part and the app has 1 GiB for everything
+      if (job.tool === 'convert-video' && this.runningVideo >= 1) continue
+      void this.run(job)
+    }
+  }
+
+  private finish(job: Job, status: Status, extra: Partial<Job> = {}) {
+    Object.assign(job, extra, { status, finishedAt: Date.now() })
+    if (status !== 'done') job.progress = null
+    else job.progress = 1
+    this.emit(job)
+    this.scheduleSave()
+  }
+
+  private async run(job: Job) {
+    this.running++
+    if (job.tool === 'convert-video') this.runningVideo++
+    const controller = new AbortController()
+    this.controllers.set(job.id, controller)
+    job.status = 'running'
+    job.startedAt = Date.now()
+    job.progress = 0
+    this.emit(job)
+    const progress = (fraction: number | null) => {
+      job.progress = fraction
+      this.emit(job, fraction === 1 || fraction === 0)
+    }
+    try {
+      const paths = job.uploadIds.map((id) => this.uploadPath(id)!)
+      const names = job.uploadIds.map((id) => this.uploads.get(id)!.name)
+      const outDir = join(this.dir, 'outputs', job.id)
+      mkdirSync(outDir, { recursive: true })
+      let name: string
+      let details: Record<string, unknown>
+      let outFile: string
+      if (job.tool === 'compress-image') {
+        const settings = job.settings as unknown as ImageSettings
+        const probeFormat = settings.format === 'same' ? extensionFormat(names[0]) : settings.format
+        name = outputName(names[0], probeFormat)
+        outFile = join(outDir, name)
+        const result = await compressImage(paths[0], outFile, settings)
+        if (result.format !== probeFormat && settings.format === 'same') {
+          // the file's real format differs from its extension: rename the output to match
+          const fixed = outputName(names[0], result.format)
+          await rename(outFile, join(outDir, fixed))
+          name = fixed
+        }
+        details = { ...result }
+      } else if (job.tool === 'merge-pdf') {
+        name = outputName(`merged-${names[0]}`, 'pdf')
+        outFile = join(outDir, name)
+        details = { ...(await mergePdfs(paths.map((path, index) => ({ path, name: names[index] })), outFile, progress)) }
+      } else {
+        const settings = job.settings as unknown as VideoSettings
+        name = outputName(names[0], settings.format)
+        outFile = join(outDir, name)
+        details = { ...(await convertVideo(paths[0], outFile, settings, progress, controller.signal, this.options.ffmpeg)) }
+      }
+      const ext = name.split('.').pop() ?? ''
+      const size = (await stat(join(outDir, name))).size
+      job.result = { name, size, mime: MIME[ext === 'jpg' ? 'jpeg' : ext] ?? 'application/octet-stream', details }
+      this.finish(job, 'done')
+      for (const id of job.uploadIds) if (!this.inUse(id)) await this.removeUpload(id)
+    } catch (error) {
+      const code = error instanceof JobError ? error.code : 'failed'
+      const message = error instanceof Error ? error.message : String(error)
+      await rm(join(this.dir, 'outputs', job.id), { recursive: true, force: true })
+      this.finish(job, code === 'cancelled' || controller.signal.aborted ? 'cancelled' : 'failed', {
+        error: controller.signal.aborted ? 'Cancelled' : message,
+        errorCode: controller.signal.aborted ? 'cancelled' : code,
+      })
+    } finally {
+      this.controllers.delete(job.id)
+      this.running--
+      if (job.tool === 'convert-video') this.runningVideo--
+      this.pump()
+    }
+  }
+}
+
+function extensionFormat(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() ?? 'jpg'
+  return ext === 'jpg' || ext === 'jpe' ? 'jpeg' : ext === 'tif' ? 'tiff' : ext
+}

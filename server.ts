@@ -1,9 +1,15 @@
 // SnapOtter backend: receives uploads, queues the conversion jobs and returns the results.
-// This first version only answers the health check; the job queue and the converters follow.
+// The routes are in server/app.ts (the list of endpoints is at the top of that file).
+import { join } from 'node:path'
+import { createApp } from './server/app'
+import { Store } from './server/queue'
+
+const dataDir = process.env.ACDE_APP_DATA ?? join(process.cwd(), '.snapotter-data')
+const store = new Store(dataDir)
+await store.load()
+
 export default {
-  fetch(request: Request): Response {
-    const url = new URL(request.url)
-    if (url.pathname === '/api/health') return Response.json({ ok: true, app: 'snapotter' })
-    return new Response('not found', { status: 404 })
-  },
+  fetch: createApp(store),
+  // Jobs run for minutes and the event stream stays open; do not let the server cut idle connections.
+  idleTimeout: 0,
 }
