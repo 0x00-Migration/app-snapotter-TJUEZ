@@ -23,7 +23,7 @@ A port of [SnapOtter](https://github.com/snapotter-hq/SnapOtter), the open-sourc
 
 ## 🏁 Self-assessment
 
-Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/events/star-hunter/). **✅** = checked, with the evidence in the last column. **🟡** = checked with a script that calls the app as the assistant does, not yet with the real assistant (see [Known issues](#-known-issues-and-differences-from-upstream)).
+Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/events/star-hunter/). **✅** = checked, with the evidence in the last column. The two assistant items rest on a real run of Dopame's assistant (MiniMax-M4) in the guest: [see the run](#a-real-run-with-the-assistant).
 
 **1 · Migration succeeds (all three needed)**
 
@@ -47,8 +47,8 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 | Item | Possible | Self-score | Basis |
 |---|:-:|:-:|---|
 | Difficulty tier (A) | 30 | **30** | Tier fixed by the organisers; counts because the project is "excellent". |
-| Assistant can operate the app (总管能操作) | +10 | **+10** 🟡 | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 38 end-to-end tests find everything by role and label only, the same view the assistant gets. |
-| Assistant can call the app (总管能调用) | +15 | **+15** 🟡 | 19 declared actions cover all four core features and every added tool; `acdev action` calls them in the guest and they return real results (24 calls, two rounds). |
+| Assistant can operate the app (总管能操作) | +10 | **+10** ✅ | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 38 end-to-end tests find everything by role and label only, the same view the assistant gets. The window followed the assistant's calls live (tab switched, jobs and the batch bar appeared) in the [real run](#a-real-run-with-the-assistant). |
+| Assistant can call the app (总管能调用) | +15 | **+15** ✅ | 19 declared actions cover all four core features and every added tool. In the guest the real assistant, given plain-English tasks, found and called them itself (`list_files`, `compress_image`, `merge_pdfs`, `convert_video`, `convert_batch`, `get_status`, `list_jobs`; all ended *ok*); `acdev action` also ran all 19 (24 calls, two rounds). |
 | New features (+5 each, at most +20) | +20 | **+20** | Seven features beyond the core list (below), each with steps and a test; **only four are needed for the cap**. |
 | **Total** | **75** | **75** | |
 
@@ -127,7 +127,35 @@ Recorded in the real runtime (a Dopame OS session on Linux x86_64) by the script
 </div>
 
 > [!NOTE]
-> The recording above shows scripted calls, made exactly as `acdev action` makes them; no language model decided them. The note at the bottom of the window names the running action.
+> The recording above shows scripted calls, made exactly as `acdev action` makes them; no language model decided them. The note at the bottom of the window names the running action. The next section is the real assistant.
+
+### A real run with the assistant
+
+Four plain-English tasks were typed into Dopame's assistant (model **MiniMax-M4**) in a fresh Dopame OS guest (image `20261203T130147Z`, Linux x86_64) with this exact build. Nothing was prepared for it: it listed the folders, read each action's description, filled in the arguments and called the action. The app window followed along. The model key was typed into the guest's settings only and is not in this repository.
+
+| # | What was typed | What the assistant did | Result in the app |
+|---|---|---|---|
+| 1 | "In SnapOtter compress hero.png from my Pictures folder to webp at quality 60 and tell me the before and after sizes." | `list_files` → `compress_image` → `get_job` | 106 KB → 9.3 KB (−91 %), 341×210 |
+| 2 | "Now merge a.pdf and b.pdf from my Documents folder into one PDF … a.pdf first, and tell me the page count." | `list_files` → `merge_pdfs` | one PDF, 5 pages (3 + 2), `a.pdf` first |
+| 3 | "Next convert holiday.mp4 from my Videos folder to webm with small quality … and tell me the sizes." | `list_files` → `convert_video` | 4.1 MB → 2.6 MB, 1280×720, 12 s |
+| 4 | "Finally compress b0.png, b1.png and b2.png … together as one batch to jpg at quality 70 … tell me the batch progress and how many finished." | `convert_batch` → `get_status` → `list_jobs` | batch bar *3 / 3 finished*, about 524 KB → 74 KB (−86 %) |
+
+All 10 calls ended *ok* (the system log lists each `apps.operate … snapotter.<action> … ended: ok`), no job failed, and the guest log shows no error for the app. The assistant said where its numbers came from (the app's own job list) when the page could not be read back, instead of guessing.
+
+<details>
+<summary>Screenshots of the four tasks</summary>
+
+<img src="docs/assistant-real-compress.png" alt="Task 1: the assistant reports the compression; the job is listed in the app" width="860">
+
+<img src="docs/assistant-real-merge.png" alt="Task 2: the assistant merged two PDFs into five pages; the app switched to the Merge PDF tab" width="860">
+
+<img src="docs/assistant-real-video.png" alt="Task 3: the assistant converted a video; the job is listed in the app" width="860">
+
+<img src="docs/assistant-real-batch.png" alt="Task 4: the assistant ran a three-file batch; the batch bar shows 3 of 3 finished" width="860">
+
+</details>
+
+Not covered by this run: the approval prompt for the two destructive actions (`remove_job`, `clear_finished`), and a very long task (the model was asked for four short ones).
 
 Things to say to the assistant:
 
@@ -202,7 +230,7 @@ demo/                   scripts that record the GIFs above
 | `bun test` | 77 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
 | `acdev test e2e` | 38 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
-| Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
+| Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
 
 ---
 
@@ -211,7 +239,7 @@ demo/                   scripts that record the GIFs above
 - **Much smaller than upstream.** SnapOtter has more than 200 tools, accounts, an API, pipelines and local AI (background removal, upscaling, OCR). This port has the four core features and seven more tools; there is no sign-in, no REST API for other programs, no pipelines and no AI.
 - **Video playback.** The window does not play videos (H.264 is not available in the runtime); it reports sizes and times, and GIFs are shown.
 - **Large files.** Preview is limited to 32 MB pictures. A conversion has no size limit of its own, but a very large video takes long, and one video runs at a time to stay inside 1 GiB.
-- **Real assistant not yet run.** The assistant actions were called with `acdev action` in the guest (the way an agent calls them) and the window was operated through the same semantic tree the assistant uses; a run with a real language model on this app has not been done.
+- **Assistant run is small.** One model (MiniMax-M4) did four tasks in one guest; other models may phrase or fill arguments differently (numbers sent as text are accepted). The approval prompt for the destructive actions was not exercised with the real assistant.
 - **PDF to images, OCR, compressing a PDF** are not included (no renderer fits in the memory limit).
 - **Results are copies.** Converted files stay inside the app until saved; *Remove* deletes them there (files already saved stay).
 

@@ -23,7 +23,7 @@
 
 ## 🏁 自评分
 
-按 [Star Hunter 活动页](https://0x00.community/zh-CN/events/star-hunter/)的规则自评。**✅** = 已检查，证据在最后一列。**🟡** = 用“像总管那样调用应用”的脚本检查过，还没有用真实的总管跑过（见[已知问题](#-已知问题与和上游的不同)）。
+按 [Star Hunter 活动页](https://0x00.community/zh-CN/events/star-hunter/)的规则自评。**✅** = 已检查，证据在最后一列。两条总管加分项的依据，是在虚拟机里用真实的 Dopame 总管（MiniMax-M4）跑的一遍：[见实测](#真实总管的实测)。
 
 **一、迁移成功（三条都要）**
 
@@ -47,8 +47,8 @@
 | 项目 | 可得 | 自评 | 依据 |
 |---|:-:|:-:|---|
 | 难度档位（A 档） | 30 | **30** | 档位由主办方确定；项目为“优秀”才计分。 |
-| 总管能操作 | +10 | **+10** 🟡 | 所有控件都是带标签的原生元素；进度条是带数值的 `role="progressbar"`；滑块和输入框都能读出文字。38 个端到端测试只靠角色和标签找元素，和总管看到的是同一份语义树。 |
-| 总管能调用 | +15 | **+15** 🟡 | 声明了 19 个动作，覆盖四项核心功能和所有新增工具；在虚拟机里用 `acdev action` 调用，都返回真实结果（24 次调用，两轮）。 |
+| 总管能操作 | +10 | **+10** ✅ | 所有控件都是带标签的原生元素；进度条是带数值的 `role="progressbar"`；滑块和输入框都能读出文字。38 个端到端测试只靠角色和标签找元素，和总管看到的是同一份语义树。在[真实实测](#真实总管的实测)里，窗口跟着总管的调用实时变化（标签页切换、任务和批量进度条出现）。 |
+| 总管能调用 | +15 | **+15** ✅ | 声明了 19 个动作，覆盖四项核心功能和所有新增工具。在虚拟机里，真实的总管拿到大白话任务后自己找到并调用了它们（`list_files`、`compress_image`、`merge_pdfs`、`convert_video`、`convert_batch`、`get_status`、`list_jobs`，全部 *ok*）；`acdev action` 也把 19 个都跑过（24 次调用，两轮）。 |
 | 新功能（每个 +5，最多 +20） | +20 | **+20** | 核心清单之外的七个功能（见下），每个都有步骤和测试；**只需四个就封顶**。 |
 | **合计** | **75** | **75** | |
 
@@ -127,7 +127,35 @@
 </div>
 
 > [!NOTE]
-> 上面的录屏是脚本发出的调用，和 `acdev action` 的调用方式相同，并没有语言模型参与；窗口底部的说明条写出当前动作的名字。
+> 上面的录屏是脚本发出的调用，和 `acdev action` 的调用方式相同，并没有语言模型参与；窗口底部的说明条写出当前动作的名字。下一节才是真实的总管。
+
+### 真实总管的实测
+
+在一台全新的 Dopame OS 虚拟机（镜像 `20261203T130147Z`，Linux x86_64）里，用这一版的包，对 Dopame 总管（模型 **MiniMax-M4**）输入了四个大白话任务（任务原文是英文，因为虚拟机的输入是用键盘事件逐字敲进去的）。事先没有给它任何提示：它自己列文件夹、读每个动作的说明、填参数、调用动作，应用窗口同时跟着变化。模型 key 只填在虚拟机的设置里，不在这个仓库里。
+
+| # | 输入的话 | 总管做了什么 | 应用里的结果 |
+|---|---|---|---|
+| 1 | “In SnapOtter compress hero.png from my Pictures folder to webp at quality 60 and tell me the before and after sizes.” | `list_files` → `compress_image` → `get_job` | 106 KB → 9.3 KB（−91 %），341×210 |
+| 2 | “Now merge a.pdf and b.pdf from my Documents folder into one PDF … a.pdf first, and tell me the page count.” | `list_files` → `merge_pdfs` | 合成一个 PDF，5 页（3 + 2），`a.pdf` 在前 |
+| 3 | “Next convert holiday.mp4 from my Videos folder to webm with small quality … and tell me the sizes.” | `list_files` → `convert_video` | 4.1 MB → 2.6 MB，1280×720，12 秒 |
+| 4 | “Finally compress b0.png, b1.png and b2.png … together as one batch to jpg at quality 70 … tell me the batch progress and how many finished.” | `convert_batch` → `get_status` → `list_jobs` | 批量条显示 *3 / 3 已结束*，约 524 KB → 74 KB（−86 %） |
+
+10 次调用全部 *ok*（系统日志里每次都有 `apps.operate … snapotter.<动作> … ended: ok`），没有任务失败，虚拟机日志里也没有这个应用的错误。页面读不回来时，总管会如实说明数字来自应用自己的任务列表，而不是瞎猜。
+
+<details>
+<summary>四个任务的截图</summary>
+
+<img src="docs/assistant-real-compress.png" alt="任务 1：总管报告压缩结果，任务出现在应用里" width="860">
+
+<img src="docs/assistant-real-merge.png" alt="任务 2：总管把两个 PDF 合成 5 页，应用切到了合并 PDF 页" width="860">
+
+<img src="docs/assistant-real-video.png" alt="任务 3：总管转换了一个视频，任务出现在应用里" width="860">
+
+<img src="docs/assistant-real-batch.png" alt="任务 4：总管跑了三个文件的批量，批量条显示 3 / 3 已结束" width="860">
+
+</details>
+
+这一遍没有覆盖的：两个破坏性动作（`remove_job`、`clear_finished`）的确认弹窗，以及很长的任务（只让模型做了四个短任务）。
 
 可以对总管这样说：
 
@@ -202,7 +230,7 @@ demo/                   录制上面 GIF 的脚本
 | `bun test` | 77 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
 | `acdev test e2e` | 38 个端到端测试，在全新的空会话里驱动真实窗口：每个工具、拖放和选择器、PDF 排序、批次和失败文件、自动保存、筛选、重试、移除/清空、预览和滑块、窄窗口和深色模式、真实转换及进度、取消、每个总管动作、各种错误情形。连续三轮无失败。 |
 | CI | 每次推送运行 `Check and build`（单元测试、`acdev check --platform linux`、`acdev build`）和 `End-to-end tests`。 |
-| Dopame OS 虚拟机 | 把包推进全新虚拟机；两轮共 24 次动作调用全部成功；关闭再打开后任务和设置都在；1080p 转换峰值 569 MiB；虚拟机日志里没有这个应用的错误。 |
+| Dopame OS 虚拟机 | 把包推进全新虚拟机；两轮共 24 次动作调用全部成功；真实总管（MiniMax-M4）做了四个大白话任务，10 次调用全部 ok；关闭再打开后任务和设置都在；1080p 转换峰值 569 MiB；虚拟机日志里没有这个应用的错误。 |
 
 ---
 
@@ -211,7 +239,7 @@ demo/                   录制上面 GIF 的脚本
 - **比上游小得多。** SnapOtter 有 200 多个工具、账号、API、流水线和本地 AI（去背景、放大、OCR）。本移植是四项核心功能加七个工具；没有登录、没有给其他程序用的 REST API、没有流水线、没有 AI。
 - **视频播放。** 窗口不播放视频（运行时里没有 H.264）；它汇报大小和时长，GIF 会直接显示。
 - **大文件。** 预览限 32 MB 以内的图片。转换本身没有大小限制，但很大的视频要花很久，并且为了不超过 1 GiB，同一时间只转一个视频。
-- **还没有用真实的总管跑过。** 总管动作是在虚拟机里用 `acdev action`（智能体调用的同一种方式）调用的，窗口是通过总管所用的同一份语义树操作的；还没有用真实的语言模型在这个应用上跑过一遍。
+- **总管的实测规模不大。** 只有一个模型（MiniMax-M4）在一台虚拟机里做了四个任务；别的模型对参数的写法可能不同（以文字形式传来的数字是接受的）。两个破坏性动作的确认弹窗没有用真实的总管走过。
 - **PDF 转图片、OCR、压缩 PDF** 没有做（没有能放进内存上限的渲染器）。
 - **结果是副本。** 转换后的文件在保存之前留在应用内；“移除”会删除应用内的副本（已保存的文件不受影响）。
 
