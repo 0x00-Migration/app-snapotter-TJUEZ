@@ -1,121 +1,233 @@
-# SnapOtter（Dopame OS 版）
+<div align="center">
 
-[English](README.md)
+# 🦦 SnapOtter（Dopame OS 版）
 
-把开源文件工具箱 [SnapOtter](https://github.com/snapotter-hq/SnapOtter) 移植到 Dopame OS：压缩并转换图片、合并 PDF、转换视频，全部在本机完成，每个任务和整个批次都有实时进度。
+**压缩并转换图片 · 合并、拆分、加页码的 PDF 工具 · 视频转换、截取、转 GIF · 全部在本机完成，每个任务都有实时进度。**
 
-这是一次精简重写，不是搬运上游代码。上游需要 Postgres、Redis 和一组 worker（API 约 9.5 万行、前端约 11.8 万行）；而 Dopame 应用只有 1 GiB 内存的一个作用域，所以本移植保留工具和设置，把基础设施换成一个小型 Bun 后端（进程内队列、一个 JSON 状态文件、服务端推送事件 SSE）。
+[![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
+[![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
+![Tests](https://img.shields.io/badge/tests-75%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
+![acdev](https://img.shields.io/badge/acdev-1.2.3-5f6b7a)
+![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
 
-![一批图片及总进度条](docs/demo-images.gif)
+[English](README.md) · [自评分](#-自评分) · [功能与验证](#-功能与验证方法) · [录屏](#-录屏) · [总管](#-总管助手) · [设计](#-设计与实测事实) · [已知问题](#-已知问题与和上游的不同)
 
-## 核心功能与验证方法
+<img src="docs/demo-images.gif" alt="四张图片转成 WebP，带总进度条" width="860">
 
-打开应用：左边是工具，右边是任务列表。右上角绿色的“实时更新已开启”表示后端已连接（界面语言跟随系统，提供中文和英文）。
+</div>
+
+把开源文件工具箱 [SnapOtter](https://github.com/snapotter-hq/SnapOtter) 移植到 Dopame OS。这是一次**精简重写，不是搬运代码**：上游需要 Postgres、Redis 和一组 worker（API 约 9.5 万行、前端约 11.8 万行）；而 Dopame 应用只有 1 GiB 内存的一个作用域，所以本移植保留工具和设置，把基础设施换成一个小型 Bun 后端（进程内队列、一个 JSON 状态文件、服务端推送事件 SSE）。
+
+---
+
+## 🏁 自评分
+
+按 [Star Hunter 活动页](https://0x00.community/zh-CN/events/star-hunter/)的规则自评。**✅** = 已检查，证据在最后一列。**🟡** = 用“像总管那样调用应用”的脚本检查过，还没有用真实的总管跑过（见[已知问题](#-已知问题与和上游的不同)）。
+
+**一、迁移成功（三条都要）**
+
+| 条件 | | 证据 |
+|---|:-:|---|
+| 完整打包 | ✅ | 前端、Bun 后端、`sharp`、`pdf-lib` 和静态 `ffmpeg`（`bin/ffmpeg`）都在包里；没有数据库、不用网络、不在机器上装任何东西。`acdev build` 和 `acdev check --platform linux` 每次推送都在 CI 里运行。 |
+| 在干净的 Dopame OS 上独立运行 | ✅ | 把构建好的包推进一台全新的 Dopame OS 虚拟机（镜像 `20261203T130147Z`，Linux x86_64）并在里面使用：所有工具都能跑，`ffmpeg` 能在应用沙箱里运行。 |
+| 核心功能每项都能用 | ✅ | 下面四项核心功能，每项都有步骤；38 个端到端测试驱动真实窗口。 |
+
+**二、质量“优秀”（四条都要）**
+
+| 条件 | | 证据 |
+|---|:-:|---|
+| 一次装好 | ✅ | 不用补依赖、不用改配置、不用敲命令；包打开就能用（见上）。 |
+| 数据不丢 | ✅ | 任务历史、已完成的结果和设置在关闭再打开应用后都在。在虚拟机里实测：跑一个任务，打开“自动保存”开关，关闭应用再打开：任务仍显示为已完成，开关仍是开着的。*（途中发现：Dopame 应用沙箱里的应用数据目录是内存盘，所以后端现在把数据放在应用的私有文件夹，见[设计](#-设计与实测事实)。）* |
+| 跑得稳 | ✅ | 在虚拟机里把整个功能清单连续跑了两遍（24 次动作调用，0 个失败任务，虚拟机日志里没有异常）；38 个端到端测试连续三轮全过；1080p 转换峰值 **569 MiB**（上限 1 GiB）；坏文件只让它自己的任务失败并给出可读的原因。 |
+| README 说实话 | ✅ | 用法、和上游的不同、已知问题都写在下面。没有列出不能用的功能。 |
+
+**三、得分**
+
+| 项目 | 可得 | 自评 | 依据 |
+|---|:-:|:-:|---|
+| 难度档位（A 档） | 30 | **30** | 档位由主办方确定；项目为“优秀”才计分。 |
+| 总管能操作 | +10 | **+10** 🟡 | 所有控件都是带标签的原生元素；进度条是带数值的 `role="progressbar"`；滑块和输入框都能读出文字。38 个端到端测试只靠角色和标签找元素，和总管看到的是同一份语义树。 |
+| 总管能调用 | +15 | **+15** 🟡 | 声明了 19 个动作，覆盖四项核心功能和所有新增工具；在虚拟机里用 `acdev action` 调用，都返回真实结果（24 次调用，两轮）。 |
+| 新功能（每个 +5，最多 +20） | +20 | **+20** | 核心清单之外的七个功能（见下），每个都有步骤和测试；**只需四个就封顶**。 |
+| **合计** | **75** | **75** | |
+
+---
+
+## ✨ 功能与验证方法
+
+打开应用：工具标签在左上，任务列表在右边；右上角显示“实时更新已开启”表示后端已连接。界面语言跟随系统（English 和简体中文）。
+
+### 核心功能
 
 | # | 功能 | 验证方法 |
-|---|------|----------|
-| 1 | **上传图片、压缩、转换格式** | 工具“压缩并转换图片” → “选择文件…”（或把图片拖进窗口）→ 选“输出格式”（JPEG、PNG、WebP、AVIF、GIF、TIFF，或保持原格式），再选“按质量”或“压到指定体积”（KB），可选“最大宽度” → “开始”。任务显示压缩前后的大小和节省比例；“保存”可选位置，或存入“下载”文件夹。 |
-| 2 | **合并两个（或更多）PDF** | 工具“合并 PDF” → 添加两个以上 PDF → 用“上移/下移”排好顺序 → “合并成一个 PDF”。结果显示页数。只有一个文件会被拒绝并提示；损坏的 PDF 只让该任务失败，并写出文件名。 |
-| 3 | **把视频转成另一种格式** | 工具“转换视频” → 选一个视频 → “输出格式”（MP4、MOV、WebM、AVI、MKV）和“质量”（高、均衡、小） → “开始”。进度条跟随 ffmpeg 的真实进度，并显示剩余时间。 |
-| 4 | **批量任务实时进度** | 一次选多个文件再“开始”。它们作为一个批次运行：批次有总进度条，每个文件各有一条进度条和状态；某个文件失败不影响其他文件。可用“显示”筛选列表（全部任务、等待和处理中、已完成、失败或已取消）。 |
-
-
-使用中值得知道的细节：
-
-- 图片：源图有透明区域时，转 JPEG 会铺白底；格式不变时结果不会比原图更大（保留原图并在任务里说明）；“压到指定体积”先对质量做二分查找，必要时再缩小尺寸；会应用 EXIF 方向。
-- 视频：内置静态 ffmpeg 6.0。MP4/MOV/AVI/MKV 用 H.264（CRF 18/23/28），WebM 用 VP9（CRF 24/32/40）加 Opus，设置与上游 *convert-video* 工具一致。进度来自 ffmpeg 的 `-progress` 输出，时长从它的启动信息里读取，所以不需要 ffprobe。
-- 等待中或运行中的任务可随时取消；失败或已取消的任务可以“重试”，沿用原文件和设置。
-
-## 录屏
-
-用 `demo/assets/chibi.png` 这张图，在真实运行时（Linux x86_64 的 Dopame OS 会话）里录制，脚本在 `demo/`（`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`，不属于 CI）。
-
-| 图片，一个批次 | 合并两个 PDF | 视频与实时进度 |
 |---|---|---|
-| ![](docs/demo-images.gif) | ![](docs/demo-merge-pdf.gif) | ![](docs/demo-video.gif) |
+| 1 | **上传图片、压缩、转换格式** | 标签“压缩并转换图片” → “选择文件…”（或把图片拖进窗口）→ “输出格式”（JPEG、PNG、WebP、AVIF、GIF、TIFF，或保持原格式），再选“按质量”或“压到指定体积”（KB），可选“最大宽度” → “开始”。任务显示压缩前后的大小和节省比例；“另存为…”可选位置，“存到‘下载’”存入下载文件夹。 |
+| 2 | **合并两个（或更多）PDF** | 标签“合并 PDF” → 添加两个以上 PDF → 用“上移/下移”排好顺序 → “合并成一个 PDF”。结果显示页数。只有一个文件会被拒绝并提示；损坏的 PDF 只让该任务失败，并写出文件名。 |
+| 3 | **把视频转成另一种格式** | 标签“转换视频” → 选一个视频 → “输出格式”（MP4、MOV、WebM、AVI、MKV）和“质量”（高、均衡、小） → “开始”。进度条跟随 ffmpeg 的真实进度，并显示剩余时间。 |
+| 4 | **批量任务实时进度** | 一次选多个文件再“开始”。它们作为一个批次运行：一条总进度条，每个文件各有一条进度条和状态；某个文件失败不影响其他文件。“显示”可筛选列表（全部任务、等待和处理中、已完成、失败或已取消）。 |
 
-助手的调用方式：同一个窗口里依次调用动作（`list_files`、`convert_batch`、`merge_pdfs`、`convert_video`、`list_jobs`）。这些调用是脚本发出的，和 `acdev action` 的调用方式相同，并没有语言模型参与；窗口底部的说明条写出当前动作的名字。
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/demo-merge-pdf.gif" alt="按选定顺序合并两个 PDF"><br><sub>按选定顺序合并两个 PDF</sub></td>
+<td width="50%" align="center"><img src="docs/demo-video.gif" alt="视频转 WebM，进度条在走"><br><sub>视频转换：实时进度和剩余时间</sub></td>
+</tr>
+</table>
 
-![助手动作](docs/demo-assistant-actions.gif)
+### 新增功能（核心清单之外）
 
-## 额外功能（核心四项之外）
+每一项都能在窗口里直接试，有端到端测试，也各有一个总管动作。
 
-每一项都能在窗口里直接验证，并有端到端测试覆盖。
+| # | 功能 | 验证方法 |
+|---|---|---|
+| 5 | **图片预览与前后对比滑块** | 在图片标签添加图片 → “预览第一张图片…”。弹出窗口显示按当前设置保存后的样子和两个大小；“对比”滑块（方向键、*End*）在原图和结果之间移动；改“质量”会重新生成预览；“采用这个质量”把它写回设置。图片最大 32 MB。 |
+| 6 | **图片转 PDF** | 标签“图片转 PDF” → 添加图片 → 排序 → “页面大小”（与图片相同、A4、Letter；宽图会让页面横过来）→ “合成一个 PDF”。 |
+| 7 | **拆分 PDF** | 标签“拆分 PDF” → 添加 PDF → “保留的页码”，如 `6, 2-3` 或 `8-`（写的顺序就是保留的顺序）→ “开始”。写超过末页会报错并给出真实页数。 |
+| 8 | **PDF 加页码** | 标签“PDF 加页码” → “位置”（六种）、“样式”（`3` 或 `3 / 12`）、“起始页码” → “开始”。 |
+| 9 | **截取视频** | 标签“截取视频” → “开始”和“结束”可写秒数（`90`）或时间（`1:30`；结束留空 = 到结尾）→ 格式和质量 → “开始”。剪得很准（截出的部分会重新编码）；开始时间超过视频长度会提示视频有多长。 |
+| 10 | **视频转 GIF** | 标签“视频转 GIF” → 开始时间、时长（1–30 秒）、宽度、每秒帧数 → “开始”。动图结果直接显示在列表里。 |
+| 11 | **提取音频** | 标签“提取音频” → MP3、M4A、Ogg（Opus）或 WAV 和质量 → “开始”。没有声音的视频会明说。 |
 
-1. **每个任务的剩余时间。** 运行中的任务在进度条旁显示“还需约 40 s”（按该任务自己的速度估算）；批次显示其余部分所需时间。验证：开始一个视频转换，看进度条下方那一行。单元测试：`tests/eta.test.ts`。
-2. **重试。** 失败或已取消的任务有“重试”按钮，用同一文件和设置生成新任务替换原条目。验证：添加一个改名为 `x.png` 的文本文件，“开始”，再点“重试 x.png”。助手也可用 `retry_job` 动作。
-3. **状态筛选。** 列表上方的“显示”：全部任务、等待和处理中、已完成、失败或已取消；无匹配时显示“没有符合这个筛选的任务。”。
-4. **自动保存。** 开关“自动把结果存到‘下载’”会把每个完成的结果存入“下载”（重名则变成 `名称 (2).扩展名`），设置在重启后保留，任务上会显示“已存到‘下载’，文件名 …”。
+窗口里还有更早加的：每个任务和每个批次的**剩余时间**、失败或取消任务的**重试**、**状态筛选**，以及**自动把结果存到“下载”**（重启后仍记得）。
 
-## 总管（助手）支持
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/demo-preview.gif" alt="带前后对比滑块的预览窗口"><br><sub>带前后对比滑块的预览</sub></td>
+<td width="50%" align="center"><img src="docs/demo-tools.gif" alt="拆分 PDF、视频转 GIF、截取视频"><br><sub>拆分 PDF、视频转 GIF、截取视频</sub></td>
+</tr>
+</table>
 
-**总管能操作窗口。** 所有控件都是带标签的原生元素（按钮、标签页、下拉框、开关），进度条是带数值的 `role="progressbar"`，文件选择和拖放走常规浏览器路径，对话框有标签。总管可以切换工具、设置参数、添加文件并按“开始”。
+---
 
-**总管能调用应用。** 应用在 `acde.config.jsonc` 中声明了 13 个动作，由 `src/action-defs.js` 经 `bun scripts/gen-actions.js` 生成（有测试保证两者一致）。总管不需要文件路径：它只说文件夹（*documents、pictures、videos、downloads*，即应用声明的根目录）和其中的相对路径。
+## 🎬 录屏
+
+在真实运行时（Linux x86_64 的 Dopame OS 会话）里录制，脚本在 `demo/`（`acdev test demo/ui.e2e.ts demo/tools.e2e.ts demo/agent.e2e.ts`，不属于 CI），用的图片是 `demo/assets/chibi.png`。
+
+---
+
+## 🤖 总管（助手）
+
+**总管能操作窗口。** 所有控件都是带标签的原生元素（按钮、标签页、下拉框、开关、数字和文本输入框），进度条是带数值的 `role="progressbar"`，选文件和拖放走常规浏览器路径，对话框有标签。总管可以切换工具、设置参数、添加文件并按“开始”。
+
+**总管能调用应用。** 应用在 `acde.config.jsonc` 中声明了 19 个动作，由 `src/action-defs.js` 经 `bun scripts/gen-actions.js` 生成（有测试保证两者一致）。总管不需要文件路径：它只说文件夹（*documents、pictures、videos、downloads*，即应用声明的根目录）和其中的相对路径。
 
 | 动作 | 作用 |
-|------|------|
-| `get_status` | 当前工具、待处理文件、任务计数、连接状态 |
-| `list_files` | 列出文件夹，并标明每个文件的类型（图片、PDF、视频） |
-| `compress_image` | 压缩和/或转换一张图片，结果存入“下载” |
-| `merge_pdfs` | 按顺序合并给定的 PDF |
-| `convert_video` | 转换一个视频，等待期间持续汇报进度 |
-| `convert_batch` | 多个文件作为一个批次，每个文件返回一个结果 |
-| `list_jobs`、`get_job` | 读取任务（可按状态筛选，含进度和剩余时间） |
-| `save_result` | 把已完成任务的结果存入“下载” |
-| `retry_job`、`cancel_job` | 重试失败的任务、停止运行中的任务 |
+|---|---|
+| `get_status`、`list_files` | 应用状态；列出文件夹，并标明每个文件的类型（图片、PDF、视频） |
+| `compress_image` | 一张图片：压缩和/或转换 |
+| `merge_pdfs`、`split_pdf`、`number_pdf`、`images_to_pdf` | PDF 工具 |
+| `convert_video`、`trim_video`、`video_to_gif`、`extract_audio` | 视频工具；等待期间持续汇报进度 |
+| `convert_batch` | 任何单文件工具作用于多个文件，作为一个批次，每个文件一个结果 |
+| `list_jobs`、`get_job`、`save_result` | 读取任务（可按状态筛选，含进度和剩余时间）；把结果存入“下载” |
+| `retry_job`、`cancel_job` | 重试失败的任务；停止运行中的任务 |
 | `remove_job`、`clear_finished` | 移除任务及其暂存结果（标注为破坏性操作，系统会先征求确认） |
+
+<div align="center">
+<img src="docs/demo-assistant-actions.gif" alt="助手动作依次调用时的窗口" width="860">
+</div>
+
+> [!NOTE]
+> 上面的录屏是脚本发出的调用，和 `acdev action` 的调用方式相同，并没有语言模型参与；窗口底部的说明条写出当前动作的名字。
 
 可以对总管这样说：
 
 - “把图片里的 `holiday/beach.png` 压缩到 200 KB 以内，转成 WebP。”
-- “把文档里的 `contract-a.pdf` 和 `contract-b.pdf` 合并成一个 PDF。”
-- “把视频里的 `clip.mov` 转成 WebM，质量选小。”
+- “把文档里的 `contract-a.pdf` 和 `contract-b.pdf` 合并，再加上页码。”
+- “把 `report.pdf` 的第 3 到 5 页留下来。”
+- “把视频里 `clip.mov` 的第 10 到 15 秒做成 GIF，宽 400 像素。”
+- “把 `talk.mp4` 的声音存成 MP3。”
 - “把图片里 `trip` 文件夹的所有图片转成 JPEG，质量 70，宽度不超过 1600 像素。”
-- “视频转换进行得怎么样了？”
-- “把失败的那个重试一下” / “清掉已完成的任务”。
+- “视频转换进行得怎么样了？” / “把失败的那个重试一下” / “清掉已完成的任务。”
 
-较小的模型可能把数字当文本传（“80”）；各动作的参数模式两种都接受，页面再转成数字。未知参数和不存在的文件会得到明确的错误提示，而不是崩溃。
+较小的模型可能把数字当文本传（“80”）；各动作的参数模式两种都接受。未知参数和不存在的文件会得到明确的错误提示，而不是崩溃。
 
-## 为什么这样设计
+---
+
+## 🏗 设计与实测事实
+
+```mermaid
+flowchart LR
+  subgraph Page["页面（原生 JS，中英文）"]
+    UI["工具、待处理文件、<br/>任务列表、预览"]
+    ACT["总管动作<br/>(acde:actions)"]
+  end
+  subgraph Backend["Bun 后端 (server.ts)"]
+    API["HTTP + SSE<br/>/api/*"]
+    Q["任务队列<br/>同时 2 个，视频 1 个"]
+    S[("state.json<br/>上传、结果")]
+  end
+  UI -- "8 MiB 分块, fetch" --> API
+  ACT --> UI
+  API -- "/api/events (SSE)" --> UI
+  API --> Q --> S
+  Q --> SH["sharp<br/>图片"]
+  Q --> PD["pdf-lib<br/>PDF"]
+  Q --> FF["bin/ffmpeg 6.0<br/>视频、音频、GIF"]
+```
 
 以下是在 Dopame OS（acdev 1.2.3，最新镜像的虚拟机）上实测得到的事实，它们决定了设计：
 
-- **内存。** 应用、页面、后端和它启动的所有进程共用 1 GiB。用 libvpx 默认设置转 1080p 曾达到 961 MB。本移植让 ffmpeg 使用 `-threads 2`、x264 `veryfast`、VP9 `-cpu-used 4 -row-mt 1 -lag-in-frames 10`，并且同一时间只转一个视频；1080p、20 秒的片段在虚拟机里峰值为 **549 MB**。即使 ffmpeg 仍被系统杀掉，任务也会带着说明失败，不会拖垮应用。
+- **内存。** 应用、页面、后端和它启动的所有进程共用 1 GiB。用 libvpx 默认设置转 1080p 曾达到 961 MB。现在 ffmpeg 使用 `-threads 2`、x264 `veryfast`、VP9 `-cpu-used 4 -row-mt 1 -lag-in-frames 10`，同一时间只转一个视频；1080p 转换在虚拟机里峰值为 **569 MiB**。即使 ffmpeg 仍被系统杀掉，任务也会带着说明失败，应用不会挂。
+- **数据放在哪里。** 在虚拟机的应用沙箱里，`/home/<用户>` 是内存盘（tmpfs），`ACDE_APP_DATA`（`~/.local/share/acde/apps/<id>`）没有从磁盘挂进来：写进去的数据在应用关闭后就没了。后端会读取 `/proc/self/mountinfo`，发现 `ACDE_APP_DATA` 在内存里时，改用应用的私有文件夹（`~/.local/share/acde/files/<id>`）（`server/datadir.ts`，用真实沙箱的挂载表做了单元测试）。`acdev dev` 下行为不变。
 - **空闲超时。** Bun 会切断安静超过 10 秒的连接。后端设置 `idleTimeout: 0`，事件流每 4 秒发一次心跳，且不会为长任务挂住请求：转换请求立即返回任务 id，之后通过 `GET /api/events` 汇报。
-- **大文件。** 运行时里单次上传 200 MB 以上会失败；文件按 8 MiB 分块上传并带重试（300 MB 不到一秒）。结果通过 `acde:fs` 按 8 MiB 分块保存（整文件上限 64 MiB，分块上限 16 MiB），或通过保存对话框。
-- **视频预览。** 运行时里 `<video>` 能播 WebM，但播不了 H.264 的 MP4（缺 GStreamer 插件），所以应用不预览视频，而是展示任务做了什么。
+- **大文件。** 运行时里单次上传 200 MB 以上会失败；文件按 8 MiB 分块上传并带重试（300 MB 不到一秒）。结果通过 `acde:fs` 按 8 MiB 分块保存，或通过保存对话框。
+- **视频预览。** 运行时里 `<video>` 能播 WebM，但播不了 H.264 的 MP4（缺 GStreamer 插件），所以应用不播放视频，而是展示任务做了什么。GIF 结果会直接显示。
 - **进度条。** 渲染器不给 `<progress>` 上样式，所以进度条是画出来的 `div`，带 `role="progressbar"`、`aria-valuenow` 和文字标签。
-- **状态。** 任务和上传记录保存在应用数据目录的 `state.json` 里；应用停止时正在运行的任务重启后会显示为失败（带“重试”按钮），不会卡住。
+- **滑块。** 这个运行时里 `fill()` 设不了 range 输入；预览里的质量用数字输入框，对比滑块用键盘操作。
+
+<details>
+<summary><b>文件一览</b></summary>
 
 ```
-index.html, src/        页面：原生 JS，无框架，中英文本地化（各 97 条）
+index.html, src/        页面：原生 JS，无框架，中英文本地化
 server.ts               启动存储并创建 HTTP 应用
-server/app.ts           路由：/api/health、/api/events（SSE）、/api/uploads、/api/jobs、/api/batches……
+server/app.ts           路由：/api/health、/api/events（SSE）、/api/uploads、/api/jobs、/api/batches、/api/preview
 server/queue.ts         任务存储：队列（同时 2 个，视频 1 个）、SSE 分发、持久化
-server/convert.ts       sharp（图片）、pdf-lib（PDF）、ffmpeg（视频）及错误映射
-server/formats.ts       格式、文件名、ffmpeg 参数、进度解析
-bin/ffmpeg              Linux x86_64 静态 ffmpeg 6.0（见 THIRD_PARTY_NOTICES.md）
+server/convert.ts       sharp、pdf-lib、ffmpeg 转换器及错误映射
+server/formats.ts       格式、文件名、ffmpeg 参数、时间和页码范围解析
+server/tools.ts         九个工具：各自接受什么文件、哪些要跑 ffmpeg
+server/datadir.ts       选择磁盘上的数据文件夹
+bin/ffmpeg              静态 ffmpeg 6.0，Linux x86_64（见 THIRD_PARTY_NOTICES.md）
+demo/                   录制上面 GIF 的脚本
 ```
+</details>
 
-## 测试
+---
 
-- `bun test`：46 个单元和 API 测试（格式与 ffmpeg 参数、设置、进度解析、用真实图片和 PDF 走完整 HTTP API、剩余时间估算）。其中 3 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。
-- `acdev test`：26 个端到端测试，在全新的空 Dopame 会话里驱动真实窗口：每个工具、拖放和选择器、PDF 排序、批次和失败文件、自动保存、筛选、重试、移除/清空、窄窗口和深色模式、真实的 MP4→WebM 转换及进度、每种输出封装格式、取消运行中的转换、每个助手动作，以及各种错误情形。
-- CI（`.github/workflows`）：每次推送运行 `Check and build`（单元测试、`acdev check`、`acdev build`）和 `End-to-end tests`。
+## 🧪 验证
 
-## 开发
+| 内容 | 结果 |
+|---|---|
+| `bun test` | 75 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
+| `acdev test e2e` | 38 个端到端测试，在全新的空会话里驱动真实窗口：每个工具、拖放和选择器、PDF 排序、批次和失败文件、自动保存、筛选、重试、移除/清空、预览和滑块、窄窗口和深色模式、真实转换及进度、取消、每个总管动作、各种错误情形。连续三轮无失败。 |
+| CI | 每次推送运行 `Check and build`（单元测试、`acdev check --platform linux`、`acdev build`）和 `End-to-end tests`。 |
+| Dopame OS 虚拟机 | 把包推进全新虚拟机；两轮共 24 次动作调用全部成功；关闭再打开后任务和设置都在；1080p 转换峰值 569 MiB；虚拟机日志里没有这个应用的错误。 |
+
+---
+
+## ⚠️ 已知问题与和上游的不同
+
+- **比上游小得多。** SnapOtter 有 200 多个工具、账号、API、流水线和本地 AI（去背景、放大、OCR）。本移植是四项核心功能加七个工具；没有登录、没有给其他程序用的 REST API、没有流水线、没有 AI。
+- **视频播放。** 窗口不播放视频（运行时里没有 H.264）；它汇报大小和时长，GIF 会直接显示。
+- **大文件。** 预览限 32 MB 以内的图片。转换本身没有大小限制，但很大的视频要花很久，并且为了不超过 1 GiB，同一时间只转一个视频。
+- **还没有用真实的总管跑过。** 总管动作是在虚拟机里用 `acdev action`（智能体调用的同一种方式）调用的，窗口是通过总管所用的同一份语义树操作的；还没有用真实的语言模型在这个应用上跑过一遍。
+- **PDF 转图片、OCR、压缩 PDF** 没有做（没有能放进内存上限的渲染器）。
+- **结果是副本。** 转换后的文件在保存之前留在应用内；“移除”会删除应用内的副本（已保存的文件不受影响）。
+
+---
+
+## 🛠 开发
 
 ```sh
 bun install
 acdev dev                       # 在 acdev 运行时中运行
 bun test                        # 单元和 API 测试
-acdev test --timeout 90000      # 端到端测试
+acdev test e2e --timeout 90000  # 端到端测试
 bun scripts/gen-actions.js      # 修改 src/action-defs.js 之后运行
 acdev check --platform linux
 acdev build
 ```
 
-## 许可
+## 📄 许可
 
 与上游一样采用 AGPL-3.0（见 `LICENSE`）。内置的 FFmpeg 构建为 GPL；源码、校验和及其他第三方组件见 `THIRD_PARTY_NOTICES.md`。
