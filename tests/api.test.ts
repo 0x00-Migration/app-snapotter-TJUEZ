@@ -46,6 +46,22 @@ describe('uploads', () => {
   })
 })
 
+describe('large uploads', () => {
+  test('a 48 MB file arrives intact in 8 MiB pieces', async () => {
+    const { call, store } = makeApp()
+    const size = 48 * 1024 * 1024
+    const bytes = new Uint8Array(size)
+    for (let i = 0; i < size; i += 4096) bytes[i] = (i / 4096) & 0xff
+    const id = await upload(call, 'big.bin', bytes, 8 * 1024 * 1024)
+    const info = (await (await call('GET', `/api/uploads/${id}`)).json()) as J
+    expect(info).toMatchObject({ size, received: size, complete: true })
+    const stored = readFileSync(store.uploadPath(id)!)
+    expect(stored.length).toBe(size)
+    expect(stored[4096 * 7]).toBe(7)
+    expect(stored[size - 4096]).toBe(((size - 4096) / 4096) & 0xff)
+  })
+})
+
 describe('compress and convert an image', () => {
   test('a PNG becomes a much smaller WebP', async () => {
     const { call } = makeApp()
@@ -239,6 +255,54 @@ describe('batches and progress', () => {
     await again.load()
     expect(again.jobs.get(created.id)!.status).toBe('failed')
     expect(again.jobs.get(created.id)!.errorCode).toBe('interrupted')
+  })
+
+  test('a cancelled job can be retried; the old entry is replaced and the retry finishes', async () => {
+    const { call, store } = makeApp({ concurrency: 1 })
+    const a = await upload(call, 'a.png', await photo(900, 700))
+    const b = await upload(call, 'b.png', await photo(300, 200))
+    await call('POST', '/api/jobs', { tool: 'compress-image', uploadIds: [a], settings: { format: 'avif', quality: 60 } })
+    const second = (await (await call('POST', '/api/jobs', { tool: 'compress-image', uploadIds: [b], settings: { format: 'webp' }, batch: 'x' })).json()) as J
+    await call('DELETE', `/api/jobs/${second.id}`)
+    expect((await waitFor(call, second.id)).status).toBe('cancelled')
+    const res = await call('POST', `/api/jobs/${second.id}/retry`)
+    expect(res.status).toBe(201)
+    const again = (await res.json()) as J
+    expect(again.id).not.toBe(second.id)
+    expect(again).toMatchObject({ tool: 'compress-image', batch: 'x', settings: { format: 'webp' } })
+    expect(store.jobs.has(second.id)).toBe(false)
+    const done = await waitFor(call, again.id)
+    expect(done.status).toBe('done')
+    expect(done.result.name).toBe('b.webp')
+  })
+
+  test('only a failed or cancelled job can be retried', async () => {
+    const { call } = makeApp()
+    const id = await upload(call, 'p.png', await photo(100, 100))
+    const created = (await (await call('POST', '/api/jobs', { tool: 'compress-image', uploadIds: [id], settings: { format: 'webp' } })).json()) as J
+    await waitFor(call, created.id)
+    const res = await call('POST', `/api/jobs/${created.id}/retry`)
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as J).code).toBe('bad_state')
+    expect((await call('POST', '/api/jobs/nope/retry')).status).toBe(404)
+  })
+
+  test('after a restart the files of failed jobs are kept for a retry and half-sent uploads are swept', async () => {
+    const { call, store } = makeApp()
+    const bad = await upload(call, 'x.png', new TextEncoder().encode('not a picture'))
+    const created = (await (await call('POST', '/api/jobs', { tool: 'compress-image', uploadIds: [bad], settings: {} })).json()) as J
+    expect((await waitFor(call, created.id)).status).toBe('failed')
+    const half = (await (await call('POST', '/api/uploads', { name: 'half.png', size: 1000 })).json()) as J
+    await call('PUT', `/api/uploads/${half.id}?offset=0`, undefined, new Uint8Array(100))
+    await store.saveNow()
+    const { Store } = await import('../server/queue')
+    const again = new Store(store.dir)
+    await again.load()
+    expect(again.uploads.has(bad)).toBe(true)
+    expect(again.uploads.has(half.id)).toBe(false)
+    expect(existsSync(join(store.dir, 'uploads', half.id))).toBe(false)
+    expect(existsSync(join(store.dir, 'uploads', bad, 'x.png'))).toBe(true)
+    expect(again.retry(created.id).tool).toBe('compress-image')
   })
 
   test('the result range endpoint hands out a piece of the file', async () => {

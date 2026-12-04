@@ -51,6 +51,7 @@ export const createJob = (tool, uploadIds, settings, batch) => request('POST', '
 export const createBatch = (tool, uploadIds, settings, batch) => request('POST', '/api/batches', { tool, uploadIds, settings, batch })
 export const listJobs = () => request('GET', '/api/jobs').then((data) => data.jobs)
 export const getJob = (id) => request('GET', `/api/jobs/${id}`)
+export const retryJob = (id) => request('POST', `/api/jobs/${id}/retry`)
 export const cancelOrRemove = (id) => request('DELETE', `/api/jobs/${id}`)
 export const resultUrl = (id) => `/api/jobs/${id}/result`
 export const resultRange = async (id, offset, length) => {

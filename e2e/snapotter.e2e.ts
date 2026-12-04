@@ -155,6 +155,17 @@ test('image: a size limit is met, and a picture can be shrunk', async ({ app, ac
   expect(list[0].outputBytes).toBeLessThanOrEqual(30 * 1024)
 })
 
+test('image: files dropped on the window are added to the list', async ({ app, acde }) => {
+  const one = await photo('dropped1.png', 120, 90)
+  const two = await photo('dropped2.png', 120, 90)
+  await acde.drop([one, two])
+  await expect(app!.locator('#staged')).toContainText('dropped1.png')
+  await expect(app!.locator('#staged')).toContainText('dropped2.png')
+  await expect(app!.getByRole('button', { name: 'Start 2 files' })).toBeEnabled()
+  await app!.getByRole('button', { name: 'Remove dropped1.png from the list' }).click()
+  await expect(app!.locator('#staged')).not.toContainText('dropped1.png')
+})
+
 test('image: a wrong kind of file is skipped with a note', async ({ app, acde }) => {
   const doc = await pdf('notes.pdf', 1)
   await pick(app, acde, doc)
@@ -208,6 +219,34 @@ test('batch: a failing file does not stop the others', async ({ app, acde }) => 
   await expect(jobs(app)).toContainText('Failed')
   await expect(jobs(app)).toContainText('not an image')
   await expect(jobs(app)).toContainText('Done')
+  // the filter narrows the list to what went wrong, and back
+  await app!.getByLabel('Show').selectOption('failed')
+  await expect(jobs(app)).toContainText('broken.png')
+  await expect(jobs(app)).not.toContainText('good.png')
+  await app!.getByLabel('Show').selectOption('done')
+  await expect(jobs(app)).toContainText('good.png')
+  await expect(jobs(app)).not.toContainText('broken.png')
+  await app!.getByLabel('Show').selectOption('active')
+  await expect(app!.getByText('No jobs match this filter.')).toBeVisible()
+  await app!.getByLabel('Show').selectOption('all')
+  // a failed job can be tried again: it is replaced by a new entry (and fails again for the same reason)
+  await app!.getByRole('button', { name: 'Retry broken.png' }).click()
+  await expect(jobs(app)).toContainText('not an image')
+  await expect(jobs(app).getByText('Failed')).toHaveCount(1)
+  await expect(app!.locator('#jobs-summary')).toContainText('1 done')
+})
+
+test('jobs: results are saved to Downloads automatically when the switch is on', async ({ app, acde }) => {
+  await app!.getByLabel('Save results to Downloads automatically').check()
+  await app!.getByLabel('Output format').selectOption('webp')
+  await pick(app, acde, await photo('auto.png', 300, 200))
+  await app!.getByRole('button', { name: 'Start' }).click()
+  await expect(jobs(app)).toContainText('Saved to Downloads as auto.webp', { timeout: SLOW })
+  expect(await names(acde, 'downloads')).toContain('auto.webp')
+  // the choice is remembered: after a reload the switch is still on
+  await acde.reload('snapotter')
+  const reloaded = acde.window({ app: 'snapotter' })
+  await expect(reloaded.getByLabel('Save results to Downloads automatically')).toBeChecked({ timeout: 20_000 })
 })
 
 test('jobs: remove a job and clear the finished ones', async ({ app, acde }) => {
@@ -269,6 +308,13 @@ const videoTest = test.if(ffmpegRuns)
     await app!.getByLabel('Quality').selectOption('high')
     await pick(app, acde, clip)
     await app!.getByRole('button', { name: 'Start' }).click()
+    await expect(jobs(app)).toContainText('Working', { timeout: SLOW })
+    // once a few percent are done the window says how long is left
+    await expect(jobs(app)).toContainText(/about \d+ (s|min|h) left/, { timeout: SLOW })
+    await app!.getByRole('button', { name: 'Cancel long.mp4' }).click()
+    await expect(jobs(app)).toContainText('Cancelled', { timeout: SLOW })
+    // a cancelled conversion can be started again from its entry
+    await app!.getByRole('button', { name: 'Retry long.mp4' }).click()
     await expect(jobs(app)).toContainText('Working', { timeout: SLOW })
     await app!.getByRole('button', { name: 'Cancel long.mp4' }).click()
     await expect(jobs(app)).toContainText('Cancelled', { timeout: SLOW })
@@ -360,6 +406,23 @@ test('actions: get_job, save_result, remove_job and clear_finished', async ({ ac
   await act(acde, 'compress_image', { root: 'pictures', path: 'keep.png', saveToDownloads: false })
   expect((await act(acde, 'clear_finished')).removed).toBe(1)
   expect((await act(acde, 'list_jobs')).jobs).toHaveLength(0)
+})
+
+test('actions: retry_job queues a failed job again and reports why it fails', async ({ acde }) => {
+  await putText(acde, 'pictures', 'broken.png', 'not a picture')
+  const error = await refused(acde, 'compress_image', { root: 'pictures', path: 'broken.png' })
+  expect(error.message).toContain('not an image')
+  const failed = (await act(acde, 'list_jobs', { status: 'failed' })).jobs
+  expect(failed).toHaveLength(1)
+  const again = await refused(acde, 'retry_job', { jobId: failed[0].jobId })
+  expect(again.code).toBe('failed')
+  const now = (await act(acde, 'list_jobs')).jobs
+  expect(now).toHaveLength(1)
+  expect(now[0].jobId).not.toBe(failed[0].jobId)
+  expect((await refused(acde, 'retry_job', { jobId: 'nope' })).code).toBe('not_found')
+  await putFile(acde, 'pictures', 'fine.png', await photo('fine.png', 100, 100))
+  const ok = await act(acde, 'compress_image', { root: 'pictures', path: 'fine.png', saveToDownloads: false })
+  expect((await refused(acde, 'retry_job', { jobId: ok.jobId })).code).toBe('bad_state')
 })
 
 {

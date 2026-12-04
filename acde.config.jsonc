@@ -521,7 +521,7 @@
     },
     {
       "name": "list_jobs",
-      "description": "Lists the jobs in the window, newest first: id, tool, file name, status (queued, running, done, failed, cancelled), progress in percent and the result name. The optional status keeps only jobs in that state.",
+      "description": "Lists the jobs in the window, newest first: id, tool, file name, status (queued, running, done, failed, cancelled), progress in percent, seconds left for a running job (etaSeconds) and the result name. The optional status keeps only jobs in that state.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -630,6 +630,59 @@
           }
         }
       }
+    },
+    {
+      "name": "retry_job",
+      "description": "Queues a failed or cancelled job again with the same file and settings, waits for it to finish and, unless saveToDownloads is false, saves the result into Downloads. Takes jobId; the old entry is replaced by the new job, whose id is in the result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Id of the job, as returned by the conversion actions or list_jobs."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
     },
     {
       "name": "cancel_job",

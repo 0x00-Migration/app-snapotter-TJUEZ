@@ -6,6 +6,7 @@
 //   POST   /api/batches                {tool,settings,uploadIds:[...]}  one job per file
 //   GET    /api/jobs[?batch=x]         the job list
 //   GET    /api/jobs/:id               one job
+//   POST   /api/jobs/:id/retry         queue a failed or cancelled job again
 //   DELETE /api/jobs/:id               cancel a job, or forget a finished one
 //   GET    /api/jobs/:id/result        the result file (download)
 //   GET    /api/jobs/:id/result/range?offset=&length=   a piece of it (for saving through acde:fs)
@@ -123,6 +124,8 @@ export function createApp(store: Store) {
         const batch = url.searchParams.get('batch')
         return json({ jobs: store.list().filter((job) => !batch || job.batch === batch) })
       }
+      match = /^\/api\/jobs\/([\w-]+)\/retry$/.exec(path)
+      if (match && method === 'POST') return json(store.retry(match[1]), 201)
       match = /^\/api\/jobs\/([\w-]+)(\/result(?:\/range)?)?$/.exec(path)
       if (match) {
         const job = store.jobs.get(match[1])

@@ -97,8 +97,19 @@
             <h2 id="jobs-heading" data-i18n="jobsHeading"></h2>
             <button id="clear-finished" type="button" data-i18n="clearFinished"></button>
           </div>
+          <div class="jobs-tools">
+            <label for="job-filter" data-i18n="filterLabel"></label>
+            <select id="job-filter">
+              <option value="all" data-i18n="filter_all"></option>
+              <option value="active" data-i18n="filter_active"></option>
+              <option value="done" data-i18n="filter_done"></option>
+              <option value="failed" data-i18n="filter_failed"></option>
+            </select>
+            <label class="check"><input id="auto-save" type="checkbox" /> <span data-i18n="autoSave"></span></label>
+          </div>
           <p id="jobs-summary" class="status" role="status"></p>
           <p id="jobs-empty" class="empty" data-i18n="jobsEmpty"></p>
+          <p id="jobs-nomatch" class="empty" data-i18n="noMatch" hidden></p>
           <ul id="jobs" class="job-list"></ul>
         </aside>
       </div>

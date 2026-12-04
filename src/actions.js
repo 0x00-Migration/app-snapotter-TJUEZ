@@ -4,6 +4,7 @@ import { fs } from 'acde:fs'
 import { cancelOrRemove } from './api.js'
 import { ACTIONS } from './action-defs.js'
 import * as app from './app.js'
+import { etaSeconds } from './eta.js'
 import { kindOf } from './kinds.js'
 import { saveToDownloads } from './save.js'
 
@@ -89,6 +90,7 @@ const summary = (job) => ({
   label: job.label,
   status: job.status,
   progress: app.percent(job),
+  ...(etaSeconds(job) != null ? { etaSeconds: Math.round(etaSeconds(job)) } : {}),
   ...(job.batch ? { batch: job.batch } : {}),
   ...(job.result ? { name: job.result.name, outputBytes: job.result.size } : {}),
   ...(job.error ? { error: job.error } : {}),
@@ -119,15 +121,23 @@ async function sourcesOf(files, kind) {
   return sources
 }
 
-/** Run the jobs for a tool, show them in the window, wait for them and (by default) save the results to Downloads. */
+/**
+ * Run the jobs for a tool, show them in the window, wait for them and (by default) save the results to Downloads.
+ * call.progress takes the share done as a fraction from 0 to 1.
+ */
 async function run(tool, kind, files, settings, { save = true } = {}, call) {
   const sources = await sourcesOf(files, kind)
   app.setTool(tool)
   call.progress(0, 'sending the files')
-  const jobs = await app.submit(tool, sources, settings, (index, fraction) => call.progress(Math.round(((index + fraction) / sources.length) * 10), `sending file ${index + 1} of ${sources.length}`))
+  const jobs = await app.submit(tool, sources, settings, (index, fraction) => call.progress(((index + fraction) / sources.length) * 0.1, `sending file ${index + 1} of ${sources.length}`))
+  return { jobs, results: await settle(jobs, save, call) }
+}
+
+/** Wait for jobs to finish, then (when asked) save the finished ones into Downloads. Returns one outcome per job. */
+async function settle(jobs, save, call) {
   const finished = await app.waitForJobs(
     jobs.map((job) => job.id),
-    { signal: call.signal, onProgress: (percent, text) => call.progress(10 + Math.round(percent * 0.85), text) },
+    { signal: call.signal, onProgress: (percent, text) => call.progress(0.1 + (percent / 100) * 0.85, text) },
   )
   const results = []
   for (const job of finished) {
@@ -141,8 +151,8 @@ async function run(tool, kind, files, settings, { save = true } = {}, call) {
     }
     results.push(outcome(job, savedAs))
   }
-  call.progress(100, 'done')
-  return { jobs, results }
+  call.progress(1, 'done')
+  return results
 }
 
 export function registerActions() {
@@ -197,13 +207,22 @@ export function registerActions() {
     get_job: async ({ jobId }) => {
       const job = app.getJobs().find((candidate) => candidate.id === jobId)
       if (!job) throw Object.assign(new Error('no such job'), { code: 'not_found' })
-      return { ...outcome(job), progress: app.percent(job) }
+      return { ...outcome(job), progress: app.percent(job), ...(etaSeconds(job) != null ? { etaSeconds: Math.round(etaSeconds(job)) } : {}) }
     },
     save_result: async ({ jobId }) => {
       const job = app.getJobs().find((candidate) => candidate.id === jobId)
       if (!job) throw Object.assign(new Error('no such job'), { code: 'not_found' })
       if (job.status !== 'done') throw Object.assign(new Error(`this job is ${job.status}, there is no result to save`), { code: 'bad_state' })
       return { savedAs: await app.save(job, 'downloads') }
+    },
+    retry_job: async ({ jobId, saveToDownloads: save }, call) => {
+      const job = app.getJobs().find((candidate) => candidate.id === jobId)
+      if (!job) throw Object.assign(new Error('no such job'), { code: 'not_found' })
+      if (job.status !== 'failed' && job.status !== 'cancelled') throw Object.assign(new Error(`this job is ${job.status}; only a failed or cancelled job can be retried`), { code: 'bad_state' })
+      app.setTool(job.tool)
+      const again = await app.retry(jobId)
+      const [result] = await settle([again], save !== false, call)
+      return finishOne(again, result)
     },
     cancel_job: async ({ jobId }) => {
       const job = app.getJobs().find((candidate) => candidate.id === jobId)

@@ -108,7 +108,7 @@ export const ACTIONS = [
   },
   {
     name: 'list_jobs',
-    description: 'Lists the jobs in the window, newest first: id, tool, file name, status (queued, running, done, failed, cancelled), progress in percent and the result name. The optional status keeps only jobs in that state.',
+    description: 'Lists the jobs in the window, newest first: id, tool, file name, status (queued, running, done, failed, cancelled), progress in percent, seconds left for a running job (etaSeconds) and the result name. The optional status keeps only jobs in that state.',
     inputSchema: obj({ status: { type: 'string', enum: ['queued', 'running', 'done', 'failed', 'cancelled'], description: 'Only jobs in this state.' } }),
     outputSchema: out({ jobs: { type: 'array', items: { type: 'object' } } }),
     annotations: { readOnly: true },
@@ -125,6 +125,14 @@ export const ACTIONS = [
     description: 'Saves the result of a finished job into the Downloads folder (a name that is taken gets "(2)"). Returns the file name written.',
     inputSchema: obj({ jobId }, ['jobId']),
     outputSchema: out({ savedAs: { type: 'string' } }),
+  },
+  {
+    name: 'retry_job',
+    description:
+      'Queues a failed or cancelled job again with the same file and settings, waits for it to finish and, unless saveToDownloads is false, saves the result into Downloads. Takes jobId; the old entry is replaced by the new job, whose id is in the result.',
+    inputSchema: obj({ jobId, saveToDownloads }, ['jobId']),
+    outputSchema: jobOutput,
+    longRunning: true,
   },
   {
     name: 'cancel_job',

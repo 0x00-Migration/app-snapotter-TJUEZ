@@ -3,8 +3,8 @@
 //   outputs/<jobId>/<name> results
 //   state.json            the job list, so the history survives a restart
 import { randomUUID } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs'
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
+import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   type ImageSettings, type VideoSettings, JobError,
@@ -54,7 +54,10 @@ export class Store {
   // ---- state ----
   async load(): Promise<void> {
     try {
-      const saved = JSON.parse(await readFile(join(this.dir, 'state.json'), 'utf8')) as { jobs: Job[] }
+      const saved = JSON.parse(await readFile(join(this.dir, 'state.json'), 'utf8')) as { jobs: Job[]; uploads?: UploadInfo[] }
+      for (const upload of saved.uploads ?? []) {
+        if (upload.complete && existsSync(join(this.dir, 'uploads', upload.id, upload.name))) this.uploads.set(upload.id, upload)
+      }
       for (const job of saved.jobs) {
         if (job.status === 'running' || job.status === 'queued') {
           job.status = 'failed'
@@ -68,6 +71,19 @@ export class Store {
     } catch {
       // first start, or an unreadable file: start with an empty history
     }
+    await this.sweepUploads()
+  }
+
+  /** Delete uploaded files that no job in the history can use any more (half-sent uploads of a closed session, files of done jobs). */
+  private async sweepUploads() {
+    const wanted = new Set<string>()
+    for (const job of this.jobs.values()) if (job.status !== 'done') for (const id of job.uploadIds) wanted.add(id)
+    for (const id of [...this.uploads.keys()]) if (!wanted.has(id)) this.uploads.delete(id)
+    try {
+      for (const entry of await readdir(join(this.dir, 'uploads'))) if (!wanted.has(entry)) await rm(join(this.dir, 'uploads', entry), { recursive: true, force: true })
+    } catch {
+      // nothing to sweep
+    }
   }
 
   private scheduleSave() {
@@ -79,7 +95,7 @@ export class Store {
   }
 
   async saveNow(): Promise<void> {
-    const body = JSON.stringify({ jobs: [...this.jobs.values()] })
+    const body = JSON.stringify({ jobs: [...this.jobs.values()], uploads: [...this.uploads.values()].filter((upload) => upload.complete) })
     const tmp = join(this.dir, 'state.json.tmp')
     await writeFile(tmp, body)
     await rename(tmp, join(this.dir, 'state.json'))
@@ -168,6 +184,21 @@ export class Store {
     this.emit(job)
     this.scheduleSave()
     queueMicrotask(() => this.pump())
+    return job
+  }
+
+  /** Queue a failed or cancelled job again with the same files and settings; the old entry is replaced by the new one. */
+  retry(id: string): Job {
+    const old = this.jobs.get(id)
+    if (!old) throw new JobError('Unknown job', 'not_found')
+    if (old.status !== 'failed' && old.status !== 'cancelled') throw new JobError(`This job is ${old.status}; only a failed or cancelled job can be retried.`, 'bad_state')
+    for (const uploadId of old.uploadIds) {
+      if (!this.uploads.has(uploadId)) throw new JobError('The file of this job is no longer stored; add it again.', 'bad_input')
+    }
+    const job = this.add({ tool: old.tool, uploadIds: old.uploadIds, settings: old.settings, batch: old.batch })
+    this.jobs.delete(old.id)
+    this.emit({ ...old, status: 'removed' as Status })
+    this.scheduleSave()
     return job
   }
 

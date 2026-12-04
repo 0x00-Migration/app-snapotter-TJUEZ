@@ -1,7 +1,8 @@
 // The page: tools, staged files, the live job list. main.js boots it and registers the assistant's actions.
 import { fs } from 'acde:fs'
-import { cancelOrRemove, createBatch, createJob, resultUrl, subscribe, uploadFile, uploadSource } from './api.js'
+import { cancelOrRemove, createBatch, createJob, resultUrl, retryJob, subscribe, uploadFile, uploadSource } from './api.js'
 import { openDialog } from './dialogs.js'
+import { batchEtaSeconds, etaSeconds, roughDuration } from './eta.js'
 import { t, translate } from './i18n.js'
 import { TOOLS, TOOL_KIND, formatBytes, kindOf, pickerTypes } from './kinds.js'
 import { saveToDownloads, saveWithPicker } from './save.js'
@@ -15,6 +16,18 @@ let busy = false
 let connection = 'connecting'
 let drawQueued = false
 const watchers = new Set()
+// Jobs started with the Start button while "save automatically" was on, and what has been saved to Downloads.
+const autoSaveIds = new Set()
+const savedNames = new Map()
+let jobFilter = 'all'
+const AUTO_KEY = 'snapotter.autoSave'
+const readAuto = () => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 // ---------- settings ----------
 
@@ -140,6 +153,22 @@ function drawStaged() {
   $('#start').textContent = activeTool === 'merge-pdf' ? t('startMerge') : items.length > 1 ? t('startMany', { n: items.length }) : t('start')
 }
 
+// A progress bar: role=progressbar with its value for assistive tools, and a fill that is drawn the same everywhere.
+function makeBar(label, percent, valueText) {
+  const bar = document.createElement('div')
+  bar.className = percent == null ? 'bar indeterminate' : 'bar'
+  bar.setAttribute('role', 'progressbar')
+  bar.setAttribute('aria-label', label)
+  bar.setAttribute('aria-valuemin', '0')
+  bar.setAttribute('aria-valuemax', '100')
+  if (percent != null) bar.setAttribute('aria-valuenow', String(percent))
+  bar.setAttribute('aria-valuetext', valueText)
+  const fill = document.createElement('span')
+  fill.style.width = percent == null ? '35%' : `${percent}%`
+  bar.append(fill)
+  return bar
+}
+
 function button(label, text, onClick, disabled = false, className = 'icon') {
   const node = document.createElement('button')
   node.type = 'button'
@@ -251,6 +280,10 @@ export async function start(tool = activeTool, settings = readSettings(tool)) {
     )
     staged[tool] = []
     say(t('queued', { n: created.length }))
+    if ($('#auto-save').checked) {
+      for (const job of created) autoSaveIds.add(job.id)
+      for (const job of created) void maybeAutoSave(jobs.get(job.id) ?? job)
+    }
     return created
   } catch (error) {
     if (current) {
@@ -313,6 +346,12 @@ export function percent(job) {
   return job.progress == null ? null : Math.round(job.progress * 100)
 }
 
+const etaText = (seconds) => {
+  if (seconds == null) return ''
+  const { unit, value } = roughDuration(seconds)
+  return t('etaLeft', { value, unit: t(`unit_${unit}`) })
+}
+
 function jobNode(job) {
   const li = document.createElement('li')
   li.className = 'job'
@@ -328,6 +367,7 @@ function jobNode(job) {
   tag.className = 'tag'
   const p = percent(job)
   tag.textContent = job.status === 'running' && p != null ? `${t('status_running')} ${p}%` : t(`status_${job.status}`)
+  const eta = etaText(etaSeconds(job))
   head.append(title, tag)
   li.append(head)
   const kindLabel = document.createElement('span')
@@ -335,18 +375,26 @@ function jobNode(job) {
   kindLabel.textContent = t(`tool_${job.tool}`)
   li.append(kindLabel)
   if (job.status === 'running' || job.status === 'queued') {
-    const bar = document.createElement('progress')
-    bar.max = 100
-    if (p != null) bar.value = p
-    bar.setAttribute('aria-label', t('progressOf', { name: job.label }))
-    bar.setAttribute('aria-valuetext', p != null ? `${p}%` : t('status_running'))
+    const bar = makeBar(t('progressOf', { name: job.label }), p, p != null ? `${p}%` : t('status_running'))
     li.append(bar)
+    if (eta) {
+      const left = document.createElement('span')
+      left.className = 'detail eta'
+      left.textContent = eta
+      li.append(left)
+    }
   }
   if (job.status === 'done') {
     const detail = document.createElement('span')
     detail.className = 'detail'
     detail.textContent = describe(job)
     li.append(detail)
+    if (savedNames.has(job.id)) {
+      const saved = document.createElement('span')
+      saved.className = 'detail saved'
+      saved.textContent = t('savedAsName', { name: savedNames.get(job.id) })
+      li.append(saved)
+    }
     if (job.tool === 'compress-image' && job.result.size < 20 * 1024 * 1024) {
       const img = document.createElement('img')
       img.src = resultUrl(job.id)
@@ -374,6 +422,9 @@ function jobNode(job) {
         button(t('saveDownloadsLabel', { name: job.result.name }), t('saveDownloads'), () => save(job, 'downloads'), false, ''),
       )
     }
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      actions.append(button(t('retryJobLabel', { name: job.label }), t('retry'), () => retry(job.id).catch(report), false, ''))
+    }
     actions.append(button(t('removeJob', { name: job.label }), t('remove'), () => cancelOrRemove(job.id).then(() => (jobs.delete(job.id), scheduleDraw())).catch(report), false, ''))
   }
   li.append(actions)
@@ -393,13 +444,62 @@ export async function save(job, how) {
   }
 }
 
+/** Queue a failed or cancelled job again (the files are still stored). Resolves with the new job. */
+export async function retry(id) {
+  const job = await retryJob(id)
+  jobs.delete(id)
+  jobs.set(job.id, job)
+  scheduleDraw()
+  return job
+}
+
+async function maybeAutoSave(job) {
+  if (job.status === 'removed') {
+    autoSaveIds.delete(job.id)
+    return
+  }
+  if (job.status !== 'done' || !autoSaveIds.has(job.id)) return
+  autoSaveIds.delete(job.id)
+  try {
+    const name = await saveToDownloads(job)
+    savedNames.set(job.id, name)
+    say(t('autoSaved', { name }))
+  } catch (error) {
+    say(t('saveFailed', { reason: error.message }))
+  }
+  scheduleDraw()
+}
+
+export const setAutoSave = (on) => {
+  $('#auto-save').checked = Boolean(on)
+  try {
+    localStorage.setItem(AUTO_KEY, on ? '1' : '0')
+  } catch {}
+}
+
+export const setFilter = (value) => {
+  jobFilter = value
+  $('#job-filter').value = value
+  scheduleDraw()
+}
+
+const FILTERS = {
+  all: () => true,
+  active: (job) => job.status === 'queued' || job.status === 'running',
+  done: (job) => job.status === 'done',
+  failed: (job) => job.status === 'failed' || job.status === 'cancelled',
+}
+
 function draw() {
   drawQueued = false
-  const list = getJobs()
-  $('#jobs-empty').hidden = list.length > 0
+  const everything = getJobs()
+  const list = everything.filter(FILTERS[jobFilter] ?? FILTERS.all)
+  $('#jobs-empty').hidden = everything.length > 0
+  $('#jobs-nomatch').hidden = everything.length === 0 || list.length > 0
   // jobs of one batch sit together under a heading with an overall bar
   const batches = new Map()
   for (const job of list) if (job.batch) (batches.get(job.batch) ?? batches.set(job.batch, []).get(job.batch)).push(job)
+  for (const group of batches.values()) group.sort((a, b) => a.createdAt - b.createdAt || a.label.localeCompare(b.label))
   const nodes = []
   const shown = new Set()
   for (const job of list) {
@@ -413,11 +513,11 @@ function draw() {
     nodes.push(batchNode(job.batch, group))
   }
   $('#jobs').replaceChildren(...nodes)
-  const count = (status) => list.filter((job) => job.status === status).length
-  $('#jobs-summary').textContent = list.length
+  const count = (status) => everything.filter((job) => job.status === status).length
+  $('#jobs-summary').textContent = everything.length
     ? t('summary', { running: count('running'), queued: count('queued'), done: count('done'), failed: count('failed') + count('cancelled') })
     : ''
-  $('#clear-finished').disabled = !list.some((job) => ['done', 'failed', 'cancelled'].includes(job.status))
+  $('#clear-finished').disabled = !everything.some((job) => FINISHED.includes(job.status))
 }
 
 function batchNode(id, group) {
@@ -433,13 +533,10 @@ function batchNode(id, group) {
   title.textContent = t('batchTitle', { n: group.length })
   const tag = document.createElement('span')
   tag.className = 'tag'
-  tag.textContent = t('batchCount', { done: finished, total: group.length })
+  const batchEta = etaText(batchEtaSeconds(group))
+  tag.textContent = t('batchCount', { done: finished, total: group.length }) + (batchEta ? ` · ${batchEta}` : '')
   head.append(title, tag)
-  const bar = document.createElement('progress')
-  bar.max = 100
-  bar.value = Math.round(mean * 100)
-  bar.setAttribute('aria-label', t('batchProgress'))
-  bar.setAttribute('aria-valuetext', `${Math.round(mean * 100)}%`)
+  const bar = makeBar(t('batchProgress'), Math.round(mean * 100), `${Math.round(mean * 100)}%`)
   const inner = document.createElement('ul')
   inner.className = 'job-list'
   inner.append(...group.map(jobNode))
@@ -513,6 +610,9 @@ export function boot() {
     drop.classList.remove('over')
     stage((await filesFromDrop(event)).map(fileSource))
   })
+  $('#job-filter').addEventListener('change', (event) => setFilter(event.target.value))
+  $('#auto-save').checked = readAuto()
+  $('#auto-save').addEventListener('change', (event) => setAutoSave(event.target.checked))
   syncImageMode()
   setTool('compress-image')
   showConnection()
@@ -527,6 +627,7 @@ export function boot() {
       if (job.status === 'removed') jobs.delete(job.id)
       else jobs.set(job.id, job)
       scheduleDraw()
+      void maybeAutoSave(job)
       for (const watcher of watchers) watcher(job)
     },
     onState(state) {
