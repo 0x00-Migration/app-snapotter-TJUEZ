@@ -6,7 +6,7 @@
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
-![Tests](https://img.shields.io/badge/tests-75%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
 ![acdev](https://img.shields.io/badge/acdev-1.2.3-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
@@ -173,6 +173,7 @@ flowchart LR
 - **大文件。** 运行时里单次上传 200 MB 以上会失败；文件按 8 MiB 分块上传并带重试（300 MB 不到一秒）。结果通过 `acde:fs` 按 8 MiB 分块保存，或通过保存对话框。
 - **视频预览。** 运行时里 `<video>` 能播 WebM，但播不了 H.264 的 MP4（缺 GStreamer 插件），所以应用不播放视频，而是展示任务做了什么。GIF 结果会直接显示。
 - **进度条。** 渲染器不给 `<progress>` 上样式，所以进度条是画出来的 `div`，带 `role="progressbar"`、`aria-valuenow` 和文字标签。
+- **永远没有回应的请求。** 运行时偶尔不回应某个请求（这个应用和 jan 都遇到过）。所以页面发出的每个请求都有 30 秒的时限，超时就再发，最多再发三次；创建任务的请求带有编号，重复的请求得到第一次的答案，不会产生第二个任务（有单元测试）。
 - **滑块。** 这个运行时里 `fill()` 设不了 range 输入；预览里的质量用数字输入框，对比滑块用键盘操作。
 
 <details>
@@ -198,7 +199,7 @@ demo/                   录制上面 GIF 的脚本
 
 | 内容 | 结果 |
 |---|---|
-| `bun test` | 75 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
+| `bun test` | 77 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
 | `acdev test e2e` | 38 个端到端测试，在全新的空会话里驱动真实窗口：每个工具、拖放和选择器、PDF 排序、批次和失败文件、自动保存、筛选、重试、移除/清空、预览和滑块、窄窗口和深色模式、真实转换及进度、取消、每个总管动作、各种错误情形。连续三轮无失败。 |
 | CI | 每次推送运行 `Check and build`（单元测试、`acdev check --platform linux`、`acdev build`）和 `End-to-end tests`。 |
 | Dopame OS 虚拟机 | 把包推进全新虚拟机；两轮共 24 次动作调用全部成功；关闭再打开后任务和设置都在；1080p 转换峰值 569 MiB；虚拟机日志里没有这个应用的错误。 |

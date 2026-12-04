@@ -42,6 +42,19 @@ export function createApp(store: Store) {
     }
   }
 
+  // A repeated request (the page sends it again when no answer came) gets the answer of the first one.
+  const answers = new Map<string, unknown>()
+  function once<T>(input: Record<string, unknown>, make: () => T): T {
+    const key = typeof input.requestId === 'string' && input.requestId.length <= 80 ? input.requestId : null
+    if (key && answers.has(key)) return answers.get(key) as T
+    const answer = make()
+    if (key) {
+      answers.set(key, answer)
+      if (answers.size > 200) answers.delete(answers.keys().next().value as string)
+    }
+    return answer
+  }
+
   function addJob(tool: unknown, uploadIds: string[], rawSettings: unknown, batch: string | null) {
     if (!TOOLS.includes(tool as Tool)) throw new JobError(`tool must be one of: ${TOOLS.join(', ')}`, 'bad_settings')
     const settings = settingsFor(tool as Tool, rawSettings as Record<string, unknown> | undefined)
@@ -154,22 +167,24 @@ export function createApp(store: Store) {
       if (path === '/api/jobs' && method === 'POST') {
         const input = await body(request)
         const ids = Array.isArray(input.uploadIds) ? input.uploadIds.map(String) : typeof input.uploadId === 'string' ? [input.uploadId] : []
-        return json(addJob(input.tool, ids, input.settings, typeof input.batch === 'string' ? input.batch : null), 201)
+        return json(once(input, () => addJob(input.tool, ids, input.settings, typeof input.batch === 'string' ? input.batch : null)), 201)
       }
       if (path === '/api/batches' && method === 'POST') {
         const input = await body(request)
         const ids = Array.isArray(input.uploadIds) ? input.uploadIds.map(String) : []
         if (ids.length === 0) throw new JobError('uploadIds is required', 'bad_input')
         const batch = typeof input.batch === 'string' && input.batch ? input.batch : `batch-${Date.now().toString(36)}`
-        const jobs = ids.map((id) => addJob(input.tool, [id], input.settings, batch))
-        return json({ batch, jobs }, 201)
+        return json(once(input, () => ({ batch, jobs: ids.map((id) => addJob(input.tool, [id], input.settings, batch)) })), 201)
       }
       if (path === '/api/jobs' && method === 'GET') {
         const batch = url.searchParams.get('batch')
         return json({ jobs: store.list().filter((job) => !batch || job.batch === batch) })
       }
       match = /^\/api\/jobs\/([\w-]+)\/retry$/.exec(path)
-      if (match && method === 'POST') return json(store.retry(match[1]), 201)
+      if (match && method === 'POST') {
+        const input = await body(request)
+        return json(once(input, () => store.retry(match![1])), 201)
+      }
       match = /^\/api\/jobs\/([\w-]+)(\/result(?:\/range)?)?$/.exec(path)
       if (match) {
         const job = store.jobs.get(match[1])

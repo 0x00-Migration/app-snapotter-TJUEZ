@@ -6,7 +6,7 @@
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
-![Tests](https://img.shields.io/badge/tests-75%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
 ![acdev](https://img.shields.io/badge/acdev-1.2.3-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
@@ -173,6 +173,7 @@ Facts found by testing on Dopame OS (acdev 1.2.3, a guest of the newest image) t
 - **Big files.** A single upload of 200 MB or more fails in the runtime; files go up in 8 MiB chunks with retries (300 MB in under a second). Results are saved in 8 MiB chunks through `acde:fs`, or through the save dialog.
 - **Video preview.** `<video>` plays WebM but not H.264 MP4 in the runtime (GStreamer plug-in missing), so the app shows what a job did instead of playing videos. Animated GIF results are shown.
 - **Progress bars.** The renderer does not style `<progress>`, so bars are drawn `div`s with `role="progressbar"`, `aria-valuenow` and a text label.
+- **Requests that are never answered.** Now and then the runtime does not answer a request (seen with this app and with jan). Every request from the page therefore has a 30 s limit and is sent again up to three times; requests that create a job carry an id, so a repeat gets the first answer and never makes a second job (unit-tested).
 - **Sliders.** `fill()` cannot set a range input in this runtime; the preview's quality is a number field, and the compare slider works with the keyboard.
 
 <details>
@@ -198,7 +199,7 @@ demo/                   scripts that record the GIFs above
 
 | What | Result |
 |---|---|
-| `bun test` | 75 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
+| `bun test` | 77 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
 | `acdev test e2e` | 38 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
 | Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |

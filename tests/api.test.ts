@@ -373,3 +373,34 @@ describe.skipIf(!ffmpegRuns)('convert a video (needs the bundled ffmpeg, Linux x
     expect(existsSync(join(store.dir, 'outputs', created.id))).toBe(false) // no half-written file is left behind
   }, 60_000)
 })
+
+describe('a repeated request', () => {
+  test('with the same requestId gets the answer of the first one and makes no second job', async () => {
+    const { call, store } = makeApp()
+    const id = await upload(call, 'p.png', await photo(60, 60))
+    const body = { tool: 'compress-image', uploadIds: [id], settings: {}, requestId: 'abc-1' }
+    const first = (await (await call('POST', '/api/jobs', body)).json()) as J
+    const again = (await (await call('POST', '/api/jobs', body)).json()) as J
+    expect(again.id).toBe(first.id)
+    expect(store.jobs.size).toBe(1)
+    const other = await call('POST', '/api/jobs', { ...body, requestId: 'abc-2' })
+    expect(other.status).toBe(201)
+  })
+  test('a batch and a retry are answered once as well', async () => {
+    const { call, store } = makeApp()
+    const a = await upload(call, 'a.png', await photo(40, 40))
+    const b = await upload(call, 'b.png', await photo(40, 40))
+    const body = { tool: 'compress-image', uploadIds: [a, b], settings: {}, requestId: 'batch-1' }
+    const first = (await (await call('POST', '/api/batches', body)).json()) as J
+    const again = (await (await call('POST', '/api/batches', body)).json()) as J
+    expect(again.batch).toBe(first.batch)
+    expect(again.jobs.map((j: J) => j.id)).toEqual(first.jobs.map((j: J) => j.id))
+    expect(store.jobs.size).toBe(2)
+    const bad = await upload(call, 'x.png', new TextEncoder().encode('nope'))
+    const failing = (await (await call('POST', '/api/jobs', { tool: 'compress-image', uploadIds: [bad], settings: {} })).json()) as J
+    await waitFor(call, failing.id)
+    const r1 = (await (await call('POST', `/api/jobs/${failing.id}/retry`, { requestId: 'r-1' })).json()) as J
+    const r2 = (await (await call('POST', `/api/jobs/${failing.id}/retry`, { requestId: 'r-1' })).json()) as J
+    expect(r2.id).toBe(r1.id)
+  })
+})

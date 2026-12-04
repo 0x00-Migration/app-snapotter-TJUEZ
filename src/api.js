@@ -1,32 +1,61 @@
 // Talks to the backend (server.ts): chunked uploads, jobs, and the live event stream.
 const CHUNK = 8 * 1024 * 1024
 
-async function request(method, path, body) {
-  const response = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw Object.assign(new Error(data.error ?? `HTTP ${response.status}`), { code: data.code ?? 'failed' })
-  return data
+// The runtime now and then never answers a request (seen on acdev 1.2.3 with jan and with this app), so no request is
+// left to wait for ever: each try has a time limit and a failed try is made again, up to three more times.
+// Requests that create something carry a requestId, so the backend gives the same answer to a repeat instead of
+// creating a second job.
+const TRY_MS = 30_000
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+async function tryFetch(path, init, read) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TRY_MS)
+  try {
+    const response = await fetch(path, { ...init, signal: controller.signal })
+    return await read(response)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
-/** Send one piece, retrying a few times: a single request can be dropped without losing the upload. */
-async function sendPiece(id, offset, bytes) {
+async function withRetries(path, init, read) {
   let lastError
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const response = await fetch(`/api/uploads/${id}?offset=${offset}`, { method: 'PUT', body: bytes })
-      if (response.ok) return
-      const data = await response.json().catch(() => ({}))
-      throw new Error(data.error ?? `HTTP ${response.status}`)
+      return await tryFetch(path, init, read)
     } catch (error) {
-      lastError = error
-      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)))
+      if (error.final) throw error
+      lastError = error.name === 'AbortError' ? new Error('the app did not answer in time') : error
+      await wait(250 * (attempt + 1))
     }
   }
   throw lastError
+}
+
+async function request(method, path, body) {
+  const init = { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }
+  let tries = 0
+  return await withRetries(path, init, async (response) => {
+    tries++
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      // a repeated delete finds nothing left to delete: that is what was asked for
+      if (method === 'DELETE' && response.status === 404 && tries > 1) return { ok: true, removed: true }
+      throw Object.assign(new Error(data.error ?? `HTTP ${response.status}`), { code: data.code ?? 'failed', final: true })
+    }
+    return data
+  })
+}
+
+/** Send one piece: a piece is written at its offset, so sending it again is harmless. */
+async function sendPiece(id, offset, bytes) {
+  await withRetries(`/api/uploads/${id}?offset=${offset}`, { method: 'PUT', body: bytes }, async (response) => {
+    if (response.ok) return
+    const data = await response.json().catch(() => ({}))
+    throw Object.assign(new Error(data.error ?? `HTTP ${response.status}`), { final: response.status < 500 && response.status !== 408 })
+  })
 }
 
 /**
@@ -47,18 +76,18 @@ export async function uploadSource({ name, size, read }, onProgress = () => {}) 
 export const uploadFile = (file, onProgress) =>
   uploadSource({ name: file.name, size: file.size, read: async (offset, length) => await file.slice(offset, offset + length).arrayBuffer() }, onProgress)
 
-export const createJob = (tool, uploadIds, settings, batch) => request('POST', '/api/jobs', { tool, uploadIds, settings, batch })
-export const createBatch = (tool, uploadIds, settings, batch) => request('POST', '/api/batches', { tool, uploadIds, settings, batch })
+export const createJob = (tool, uploadIds, settings, batch) => request('POST', '/api/jobs', { tool, uploadIds, settings, batch, requestId: newId() })
+export const createBatch = (tool, uploadIds, settings, batch) => request('POST', '/api/batches', { tool, uploadIds, settings, batch, requestId: newId() })
 export const listJobs = () => request('GET', '/api/jobs').then((data) => data.jobs)
 export const getJob = (id) => request('GET', `/api/jobs/${id}`)
-export const retryJob = (id) => request('POST', `/api/jobs/${id}/retry`)
+export const retryJob = (id) => request('POST', `/api/jobs/${id}/retry`, { requestId: newId() })
 export const cancelOrRemove = (id) => request('DELETE', `/api/jobs/${id}`)
 export const resultUrl = (id) => `/api/jobs/${id}/result`
-export const resultRange = async (id, offset, length) => {
-  const response = await fetch(`/api/jobs/${id}/result/range?offset=${offset}&length=${length}`)
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return new Uint8Array(await response.arrayBuffer())
-}
+export const resultRange = (id, offset, length) =>
+  withRetries(`/api/jobs/${id}/result/range?offset=${offset}&length=${length}`, {}, async (response) => {
+    if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { final: response.status < 500 })
+    return new Uint8Array(await response.arrayBuffer())
+  })
 
 /**
  * The live stream: a snapshot of every job, then one event per change. EventSource reconnects by itself;
