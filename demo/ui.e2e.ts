@@ -9,7 +9,7 @@ async function pick(app: any, acde: any, ...paths: string[]) {
 }
 
 test('demo: batch of pictures', async ({ app, acde }) => {
-  const files = [await picture('beach.png', 20), await picture('forest.png', 120), await picture('night.png', 250), await picture('desert.png', 40)]
+  const files = [await picture('hero.png', 0), await picture('hero-green.png', 100), await picture('hero-blue.png', 200), await picture('hero-violet.png', 270)]
   await recorded(acde, 'ui-images', async () => {
     await pause(1200)
     await note(acde, 'Compress and convert pictures: choose four files')

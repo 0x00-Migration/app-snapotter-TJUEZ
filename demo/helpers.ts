@@ -12,32 +12,10 @@ export const work = mkdtempSync(join(tmpdir(), 'snapotter-demo-'))
 export const file = (name: string) => join(work, name)
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// A picture with a gradient, a sun and grain, so sizes before and after look like those of real photos.
-export async function picture(name: string, hue: number, width = 1600, height = 1000) {
-  const raw = Buffer.alloc(width * height * 3)
-  let seed = hue + 7
-  const hsl = (h: number, s: number, l: number) => {
-    const a = s * Math.min(l, 1 - l)
-    const f = (n: number) => l - a * Math.max(-1, Math.min((n + h / 30) % 12 - 3, 9 - ((n + h / 30) % 12), 1))
-    return [f(0) * 255, f(8) * 255, f(4) * 255]
-  }
-  const cx = width * 0.7
-  const cy = height * 0.35
-  const r = height * 0.2
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const t = (x / width + y / height) / 2
-      let [red, green, blue] = hsl((hue + 80 * t) % 360, 0.7, 0.55 - 0.2 * t)
-      if ((x - cx) ** 2 + (y - cy) ** 2 < r * r) [red, green, blue] = hsl((hue + 160) % 360, 0.8, 0.7)
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff
-      const grain = ((seed >> 16) & 63) - 32
-      const i = (y * width + x) * 3
-      raw[i] = Math.max(0, Math.min(255, red + grain))
-      raw[i + 1] = Math.max(0, Math.min(255, green + grain))
-      raw[i + 2] = Math.max(0, Math.min(255, blue + grain))
-    }
-  }
-  writeFileSync(file(name), await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer())
+// The demo picture (assets/chibi.png) in four colourings: hue rotation 0 is the original, the others turn its colours.
+export async function picture(name: string, hue: number) {
+  const source = join(import.meta.dir, 'assets/chibi.png')
+  writeFileSync(file(name), await sharp(source).modulate({ hue }).png().toBuffer())
   return file(name)
 }
 

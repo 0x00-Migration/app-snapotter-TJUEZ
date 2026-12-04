@@ -15,7 +15,8 @@ async function call(acde: any, name: string, args: Record<string, unknown>, summ
 }
 
 test('demo: the assistant converts, merges and reports', async ({ acde }) => {
-  for (const [i, hue] of [30, 130, 220, 300].entries()) await putFile(acde, 'pictures', `trip/photo${i + 1}.png`, await picture(`photo${i + 1}.png`, hue))
+  const heroes = [['hero.png', 0], ['hero-green.png', 100], ['hero-blue.png', 200], ['hero-violet.png', 270]] as const
+  for (const [name, hue] of heroes) await putFile(acde, 'pictures', `trip/${name}`, await picture(name, hue))
   await putFile(acde, 'documents', 'contract-a.pdf', await pdf('contract-a.pdf', 3, [0.8, 0.2, 0.2]))
   await putFile(acde, 'documents', 'contract-b.pdf', await pdf('contract-b.pdf', 2, [0.2, 0.4, 0.8]))
   await putFile(acde, 'videos', 'holiday.mp4', video('holiday.mp4', 10))
@@ -25,7 +26,7 @@ test('demo: the assistant converts, merges and reports', async ({ acde }) => {
     await call(
       acde,
       'convert_batch',
-      { tool: 'compress-image', files: [1, 2, 3, 4].map((i) => ({ root: 'pictures', path: `trip/photo${i}.png` })), format: 'webp', quality: 70, maxWidth: 1200 },
+      { tool: 'compress-image', files: heroes.map(([name]) => ({ root: 'pictures', path: `trip/${name}` })), format: 'webp', quality: 70, maxWidth: 256 },
       (o) => `${o.jobs.length} files done, saved to Downloads`,
     )
     await call(acde, 'merge_pdfs', { files: [{ root: 'documents', path: 'contract-b.pdf' }, { root: 'documents', path: 'contract-a.pdf' }] }, (o) => `${o.details?.pages ?? '?'} pages → ${o.savedAs}`)
