@@ -29,6 +29,18 @@ Details that matter in use:
 - Video: bundled static ffmpeg 6.0. MP4/MOV/AVI/MKV use H.264 (CRF 18/23/28), WebM uses VP9 (CRF 24/32/40) with Opus; settings follow upstream's *convert-video* tool. Progress comes from ffmpeg's `-progress` output, the duration from its banner, so no ffprobe is needed.
 - Cancel a waiting or running job at any time; a failed or cancelled job can be tried again (*Retry*), which keeps its file and settings.
 
+## Recordings
+
+Recorded in the real runtime (Dopame OS session on Linux x86_64) by the scripts in `demo/` (`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`; they are not part of CI).
+
+| Pictures, one batch | Merge two PDFs | Video with live progress |
+|---|---|---|
+| ![](docs/demo-images.gif) | ![](docs/demo-merge-pdf.gif) | ![](docs/demo-video.gif) |
+
+The assistant's way in: the same window while the 13 actions are called one after another (`list_files`, `convert_batch`, `merge_pdfs`, `convert_video`, `list_jobs`). These calls are scripted, exactly as `acdev action` makes them; the note at the bottom names the action.
+
+![Assistant actions](docs/demo-assistant-actions.gif)
+
 ## Extra features (beyond the four core ones)
 
 Each can be checked in the window and is covered by an end-to-end test.

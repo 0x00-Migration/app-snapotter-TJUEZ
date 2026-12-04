@@ -335,7 +335,8 @@ function describe(job) {
   if (!r) return ''
   const d = r.details
   if (job.tool === 'compress-image') {
-    const saved = d.inputBytes > 0 ? Math.round((1 - d.outputBytes / d.inputBytes) * 100) : 0
+    // 99.7% saved reads as 99%, not as a rounded-up "−100%" that would mean the file vanished
+    const saved = d.inputBytes > 0 ? Math.min(99, Math.round((1 - d.outputBytes / d.inputBytes) * 100)) : 0
     return t('imageDone', { name: r.name, before: formatBytes(d.inputBytes), after: formatBytes(d.outputBytes), saved: saved >= 0 ? `−${saved}%` : `+${-saved}%`, width: d.width, height: d.height }) + (d.note ? ` · ${d.note}` : '')
   }
   if (job.tool === 'merge-pdf') return t('pdfDone', { name: r.name, files: d.inputs.length, pages: d.pages, size: formatBytes(r.size) })

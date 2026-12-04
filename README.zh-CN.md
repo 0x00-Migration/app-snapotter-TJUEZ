@@ -29,6 +29,18 @@
 - 视频：内置静态 ffmpeg 6.0。MP4/MOV/AVI/MKV 用 H.264（CRF 18/23/28），WebM 用 VP9（CRF 24/32/40）加 Opus，设置与上游 *convert-video* 工具一致。进度来自 ffmpeg 的 `-progress` 输出，时长从它的启动信息里读取，所以不需要 ffprobe。
 - 等待中或运行中的任务可随时取消；失败或已取消的任务可以“重试”，沿用原文件和设置。
 
+## 录屏
+
+在真实运行时（Linux x86_64 的 Dopame OS 会话）里录制，脚本在 `demo/`（`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`，不属于 CI）。
+
+| 图片，一个批次 | 合并两个 PDF | 视频与实时进度 |
+|---|---|---|
+| ![](docs/demo-images.gif) | ![](docs/demo-merge-pdf.gif) | ![](docs/demo-video.gif) |
+
+助手的调用方式：同一个窗口里依次调用动作（`list_files`、`convert_batch`、`merge_pdfs`、`convert_video`、`list_jobs`）。这些调用是脚本发出的，和 `acdev action` 的调用方式相同，并没有语言模型参与；窗口底部的说明条写出当前动作的名字。
+
+![助手动作](docs/demo-assistant-actions.gif)
+
 ## 额外功能（核心四项之外）
 
 每一项都能在窗口里直接验证，并有端到端测试覆盖。

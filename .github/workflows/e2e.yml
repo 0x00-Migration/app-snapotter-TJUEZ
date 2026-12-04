@@ -37,7 +37,7 @@ jobs:
           ldd "$HOME/.acdev/versions/$ACDEV_VERSION/libexec/acdev" | grep "not found" || true
       - run: acdev doctor || true
       - run: bun install --frozen-lockfile
-      - run: acdev test --timeout 90000 --workers 1 --retries 1
+      - run: acdev test e2e --timeout 90000 --workers 1 --retries 1
       - name: Keep what the failing tests left
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
