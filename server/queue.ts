@@ -7,12 +7,13 @@ import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  type ImageSettings, type VideoSettings, JobError,
-  compressImage, convertVideo, mergePdfs,
+  type AudioSettings, type GifSettings, type ImageSettings, type ImagesToPdfSettings, type NumberSettings, type SplitSettings, type TrimSettings, type VideoSettings,
+  JobError, compressImage, convertVideo, extractAudio, imagesToPdf, mergePdfs, numberPdf, splitPdf, trimVideo, videoToGif,
 } from './convert'
 import { MIME, kindOf, outputName, safeName, type FileKind } from './formats'
+import { TOOL_TABLE, type Tool } from './tools'
 
-export type Tool = 'compress-image' | 'merge-pdf' | 'convert-video'
+export type { Tool } from './tools'
 export type Status = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'removed'
 
 export interface UploadInfo { id: string; name: string; size: number; received: number; kind: FileKind; complete: boolean }
@@ -72,6 +73,12 @@ export class Store {
       // first start, or an unreadable file: start with an empty history
     }
     await this.sweepUploads()
+    // previews are made in a temporary folder; one left by a crash is rubbish
+    try {
+      for (const entry of await readdir(this.dir)) if (entry.startsWith('preview-')) await rm(join(this.dir, entry), { recursive: true, force: true })
+    } catch {
+      // nothing to clean
+    }
   }
 
   /** Delete uploaded files that no job in the history can use any more (half-sent uploads of a closed session, files of done jobs). */
@@ -161,19 +168,21 @@ export class Store {
     if (infos.length === 0 || infos.some((info) => !info)) throw new JobError('Upload the file first.', 'bad_input')
     for (const info of infos as UploadInfo[]) if (!info.complete) throw new JobError(`${info.name} has not finished uploading.`, 'bad_input')
     const kinds = (infos as UploadInfo[]).map((info) => info.kind)
-    const wanted: FileKind = input.tool === 'compress-image' ? 'image' : input.tool === 'merge-pdf' ? 'pdf' : 'video'
+    const spec = TOOL_TABLE[input.tool]
+    if (!spec) throw new JobError('Unknown tool', 'bad_settings')
+    const wanted: FileKind = spec.kind
     if (kinds.some((kind) => kind !== wanted)) {
-      const label = { image: 'an image', pdf: 'a PDF', video: 'a video' }[wanted]
+      const label = { image: 'an image', pdf: 'a PDF', video: 'a video', other: 'a file' }[wanted]
       throw new JobError(`This tool needs ${label}, but the file is not ${label}.`, 'bad_input')
     }
     if (input.tool === 'merge-pdf' && infos.length < 2) throw new JobError('Choose at least two PDF files to merge.', 'bad_settings')
-    if (input.tool !== 'merge-pdf' && infos.length !== 1) throw new JobError('This tool takes one file per job.', 'bad_settings')
+    if (!spec.multi && infos.length !== 1) throw new JobError('This tool takes one file per job.', 'bad_settings')
     const names = (infos as UploadInfo[]).map((info) => info.name)
     const job: Job = {
       id: randomUUID(),
       tool: input.tool,
       batch: input.batch ?? null,
-      label: input.tool === 'merge-pdf' ? `${names[0]} + ${names.length - 1} more` : names[0],
+      label: TOOL_TABLE[input.tool].multi && names.length > 1 ? `${names[0]} + ${names.length - 1} more` : names[0],
       uploadIds: input.uploadIds,
       settings: input.settings,
       status: 'queued',
@@ -249,7 +258,7 @@ export class Store {
       if (this.running >= limit) return
       if (job.status !== 'queued') continue
       // one video at a time: ffmpeg is the heavy part and the app has 1 GiB for everything
-      if (job.tool === 'convert-video' && this.runningVideo >= 1) continue
+      if (TOOL_TABLE[job.tool].ffmpeg && this.runningVideo >= 1) continue
       void this.run(job)
     }
   }
@@ -264,7 +273,7 @@ export class Store {
 
   private async run(job: Job) {
     this.running++
-    if (job.tool === 'convert-video') this.runningVideo++
+    if (TOOL_TABLE[job.tool].ffmpeg) this.runningVideo++
     const controller = new AbortController()
     this.controllers.set(job.id, controller)
     job.status = 'running'
@@ -300,6 +309,32 @@ export class Store {
         name = outputName(`merged-${names[0]}`, 'pdf')
         outFile = join(outDir, name)
         details = { ...(await mergePdfs(paths.map((path, index) => ({ path, name: names[index] })), outFile, progress)) }
+      } else if (job.tool === 'images-to-pdf') {
+        name = outputName(names.length > 1 ? `${names[0].replace(/\.[^.]*$/, '')}-and-${names.length - 1}-more` : names[0], 'pdf')
+        outFile = join(outDir, name)
+        details = { ...(await imagesToPdf(paths.map((path, index) => ({ path, name: names[index] })), outFile, job.settings as unknown as ImagesToPdfSettings, progress)) }
+      } else if (job.tool === 'split-pdf') {
+        name = outputName(`${names[0].replace(/\.pdf$/i, '')}-pages-${(job.settings as unknown as SplitSettings).ranges.replace(/[^\d,-]/g, '').replace(/,/g, '_')}`, 'pdf')
+        outFile = join(outDir, name)
+        details = { ...(await splitPdf(paths[0], names[0], outFile, job.settings as unknown as SplitSettings, progress)) }
+      } else if (job.tool === 'number-pdf') {
+        name = outputName(`${names[0].replace(/\.pdf$/i, '')}-numbered`, 'pdf')
+        outFile = join(outDir, name)
+        details = { ...(await numberPdf(paths[0], names[0], outFile, job.settings as unknown as NumberSettings, progress)) }
+      } else if (job.tool === 'trim-video') {
+        const settings = job.settings as unknown as TrimSettings
+        name = outputName(`${names[0].replace(/\.[^.]*$/, '')}-trimmed`, settings.format)
+        outFile = join(outDir, name)
+        details = { ...(await trimVideo(paths[0], outFile, settings, progress, controller.signal, this.options.ffmpeg)) }
+      } else if (job.tool === 'video-to-gif') {
+        name = outputName(names[0], 'gif')
+        outFile = join(outDir, name)
+        details = { ...(await videoToGif(paths[0], outFile, job.settings as unknown as GifSettings, progress, controller.signal, this.options.ffmpeg)) }
+      } else if (job.tool === 'extract-audio') {
+        const settings = job.settings as unknown as AudioSettings
+        name = outputName(names[0], settings.format)
+        outFile = join(outDir, name)
+        details = { ...(await extractAudio(paths[0], outFile, settings, progress, controller.signal, this.options.ffmpeg)) }
       } else {
         const settings = job.settings as unknown as VideoSettings
         name = outputName(names[0], settings.format)
@@ -322,7 +357,7 @@ export class Store {
     } finally {
       this.controllers.delete(job.id)
       this.running--
-      if (job.tool === 'convert-video') this.runningVideo--
+      if (TOOL_TABLE[job.tool].ffmpeg) this.runningVideo--
       this.pump()
     }
   }

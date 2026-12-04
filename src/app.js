@@ -1,10 +1,10 @@
 // The page: tools, staged files, the live job list. main.js boots it and registers the assistant's actions.
 import { fs } from 'acde:fs'
 import { cancelOrRemove, createBatch, createJob, resultUrl, retryJob, subscribe, uploadFile, uploadSource } from './api.js'
-import { openDialog } from './dialogs.js'
+import { element, openDialog, showPanel } from './dialogs.js'
 import { batchEtaSeconds, etaSeconds, roughDuration } from './eta.js'
 import { t, translate } from './i18n.js'
-import { TOOLS, TOOL_KIND, formatBytes, kindOf, pickerTypes } from './kinds.js'
+import { MULTI, TOOLS, TOOL_KIND, formatBytes, kindOf, pickerTypes } from './kinds.js'
 import { saveToDownloads, saveWithPicker } from './save.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -31,6 +31,17 @@ const readAuto = () => {
 
 // ---------- settings ----------
 
+// The settings fields of the tools that are not the picture tool: setting name -> the control that holds it.
+const FIELDS = {
+  'convert-video': { format: '#video-format', quality: '#video-quality' },
+  'trim-video': { start: '#trim-start', end: '#trim-end', format: '#trim-format', quality: '#trim-quality' },
+  'video-to-gif': { start: '#gif-start', duration: '#gif-duration', width: '#gif-width', fps: '#gif-fps' },
+  'extract-audio': { format: '#audio-format', quality: '#audio-quality' },
+  'split-pdf': { ranges: '#split-ranges' },
+  'number-pdf': { position: '#number-position', start: '#number-start' },
+  'images-to-pdf': { pageSize: '#pdfimg-size' },
+}
+
 export function readSettings(tool = activeTool) {
   if (tool === 'compress-image') {
     const settings = { format: $('#image-format').value, mode: $('#image-mode').value, quality: Number($('#image-quality').value) || 80 }
@@ -39,8 +50,15 @@ export function readSettings(tool = activeTool) {
     if (width > 0) settings.maxWidth = width
     return settings
   }
-  if (tool === 'convert-video') return { format: $('#video-format').value, quality: $('#video-quality').value }
-  return {}
+  const fields = FIELDS[tool]
+  if (!fields) return {}
+  const settings = {}
+  for (const [key, selector] of Object.entries(fields)) {
+    const value = $(selector).value.trim()
+    if (value !== '') settings[key] = value
+  }
+  if (tool === 'number-pdf') settings.withTotal = $('#number-style').value === 'total'
+  return settings
 }
 
 /** Set controls from a settings object (used by the assistant's actions). Unknown keys are ignored. */
@@ -57,10 +75,10 @@ export function applySettings(tool, settings = {}) {
     set('#image-quality', settings.quality)
     set('#image-target', settings.targetSizeKb)
     set('#image-width', settings.maxWidth)
-  } else if (tool === 'convert-video') {
-    set('#video-format', settings.format)
-    set('#video-quality', settings.quality)
+    return
   }
+  for (const [key, selector] of Object.entries(FIELDS[tool] ?? {})) set(selector, settings[key])
+  if (tool === 'number-pdf' && settings.withTotal !== undefined) set('#number-style', settings.withTotal ? 'total' : 'n')
 }
 
 function syncImageMode() {
@@ -80,6 +98,8 @@ export function setTool(tool) {
     const on = tab.dataset.tool === tool
     tab.setAttribute('aria-selected', String(on))
     tab.tabIndex = on ? 0 : -1
+    // in a narrow window the tabs scroll sideways: keep the open one in view
+    if (on) tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
   for (const panel of document.querySelectorAll('.panel[data-tool]')) panel.hidden = panel.dataset.tool !== tool
   $('#drop-text').textContent = t(`drop_${TOOL_KIND[tool]}`)
@@ -137,7 +157,7 @@ function drawStaged() {
       size.className = 'size'
       size.textContent = item.state === 'uploading' ? t('uploading', { percent: Math.round(item.progress * 100) }) : item.state === 'error' ? item.error : formatBytes(item.size)
       li.append(name, size)
-      if (activeTool === 'merge-pdf') {
+      if (MULTI.has(activeTool)) {
         li.append(
           button(t('moveUp'), '↑', () => move(index, -1), index === 0 || busy),
           button(t('moveDown'), '↓', () => move(index, 1), index === items.length - 1 || busy),
@@ -150,7 +170,7 @@ function drawStaged() {
   $('#staged-empty').hidden = items.length > 0
   $('#start').disabled = busy || items.length === 0 || (activeTool === 'merge-pdf' && items.length < 2)
   $('#clear-staged').disabled = busy || items.length === 0
-  $('#start').textContent = activeTool === 'merge-pdf' ? t('startMerge') : items.length > 1 ? t('startMany', { n: items.length }) : t('start')
+  $('#start').textContent = activeTool === 'merge-pdf' ? t('startMerge') : activeTool === 'images-to-pdf' ? t('startImagesPdf') : items.length > 1 ? t('startMany', { n: items.length }) : t('start')
 }
 
 // A progress bar: role=progressbar with its value for assistive tools, and a fill that is drawn the same everywhere.
@@ -229,6 +249,137 @@ async function filesFromDrop(event) {
   return files.filter(Boolean)
 }
 
+// ---------- preview of the first picture ----------
+
+const MAX_PREVIEW = 32 * 1024 * 1024
+
+async function bytesOf(item) {
+  const { source, size } = item
+  if (source.file) return new Uint8Array(await source.file.arrayBuffer())
+  const out = new Uint8Array(size)
+  for (let offset = 0; offset < size; ) {
+    const piece = new Uint8Array(await source.read(offset, Math.min(8 * 1024 * 1024, size - offset)))
+    out.set(piece, offset)
+    offset += piece.length
+  }
+  return out
+}
+
+/**
+ * Ask the backend for the picture as it would be saved with these settings; resolves the result with both sizes.
+ * A request that has not finished after 20 s is dropped and sent again (twice at most), so the window never waits for ever.
+ */
+async function renderPreview(bytes, settings) {
+  const query = new URLSearchParams(Object.entries(settings).map(([key, value]) => [key, String(value)]))
+  let lastError
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const response = await fetch(`/api/preview?${query}`, { method: 'POST', body: bytes, signal: controller.signal })
+      if (!response.ok) throw Object.assign(new Error((await response.json().catch(() => ({}))).error ?? `HTTP ${response.status}`), { final: true })
+      const number = (name) => Number(response.headers.get(name))
+      const type = response.headers.get('content-type') ?? 'image/png'
+      return {
+        blob: new Blob([await response.arrayBuffer()], { type }),
+        before: number('x-input-bytes'),
+        after: number('x-output-bytes'),
+        width: number('x-width'),
+        height: number('x-height'),
+        format: response.headers.get('x-format') ?? '',
+        note: decodeURIComponent(response.headers.get('x-note') ?? ''),
+      }
+    } catch (error) {
+      if (error.final) throw error
+      lastError = error.name === 'AbortError' ? new Error('the preview took too long') : error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  throw lastError
+}
+
+/** The preview window: the first staged picture, original and result stacked behind one slider. */
+export async function openPreview() {
+  const item = staged['compress-image'][0]
+  if (!item) return say(t('previewNeedsFile'))
+  if (item.size > MAX_PREVIEW) return say(t('previewTooLarge'))
+  say('')
+  let bytes
+  try {
+    bytes = await bytesOf(item)
+  } catch (error) {
+    return say(t('previewFailed', { reason: error.message }))
+  }
+  const original = URL.createObjectURL(new Blob([bytes]))
+  let current = null
+  await showPanel({
+    title: t('previewTitle', { name: item.name }),
+    className: 'preview-dialog',
+    build(root, close, helpers) {
+      const alt = (what) => t('previewAlt', { what, name: item.name })
+      const before = element('img', { className: 'layer', src: original, alt: alt(t('previewOriginal')) })
+      const after = element('img', { className: 'layer top', alt: alt(t('previewResult')) })
+      const stage = element('div', { className: 'compare' }, before, after)
+      const labels = element('div', { className: 'compare-labels' }, element('span', { textContent: t('previewOriginal') }), element('span', { textContent: t('previewResult') }))
+      const slider = element('input', { type: 'range', min: '0', max: '100', value: '50', id: 'compare-slider' })
+      slider.setAttribute('aria-label', t('previewSlider'))
+      const cut = () => {
+        stage.style.setProperty('--cut', `${slider.value}%`)
+        slider.setAttribute('aria-valuetext', `${slider.value}% ${t('previewOriginal')}`)
+      }
+      slider.addEventListener('input', cut)
+      slider.addEventListener('change', cut)
+      cut()
+
+      const base = readSettings('compress-image')
+      const row = element('div', { className: 'row preview-quality' })
+      const quality = element('input', { type: 'number', min: '1', max: '100', step: '1', value: String(base.quality), id: 'preview-quality' })
+      quality.inputMode = 'numeric'
+      quality.setAttribute('aria-label', t('previewQuality'))
+      const use = element('button', { type: 'button', textContent: t('previewUse'), className: 'primary' })
+      if (base.mode === 'quality') row.append(element('label', { htmlFor: 'preview-quality', textContent: t('previewQuality') }), quality, use)
+
+      let version = 0
+      const render = async () => {
+        const mine = ++version
+        helpers.setStatus(t('previewWorking'))
+        try {
+          const settings = { ...base, quality: Math.min(100, Math.max(1, Number(quality.value) || base.quality)) }
+          const result = await renderPreview(bytes, settings)
+          if (mine !== version) return
+          if (current) URL.revokeObjectURL(current)
+          current = URL.createObjectURL(result.blob)
+          after.src = current
+          const saved = result.before > 0 ? Math.round((1 - result.after / result.before) * 100) : 0
+          helpers.setStatus(
+            t('previewStats', { before: formatBytes(result.before), after: formatBytes(result.after), saved: saved >= 0 ? `−${Math.min(99, saved)}%` : `+${-saved}%`, format: result.format.toUpperCase(), width: result.width, height: result.height }) +
+              (result.note ? ` · ${result.note}` : ''),
+          )
+        } catch (error) {
+          if (mine === version) helpers.setStatus(t('previewFailed', { reason: error.message }))
+        }
+      }
+      let timer = null
+      const requote = () => {
+        clearTimeout(timer)
+        timer = setTimeout(render, 350)
+      }
+      quality.addEventListener('input', requote)
+      quality.addEventListener('change', requote)
+      use.addEventListener('click', () => {
+        applySettings('compress-image', { quality: Math.min(100, Math.max(1, Number(quality.value) || base.quality)) })
+        close()
+      })
+      helpers.onClose(() => clearTimeout(timer))
+      root.append(stage, labels, slider, row)
+      render()
+    },
+  })
+  URL.revokeObjectURL(original)
+  if (current) URL.revokeObjectURL(current)
+}
+
 // ---------- starting jobs ----------
 
 /**
@@ -244,7 +395,7 @@ export async function submit(tool, sources, settings, progress = () => {}) {
     ids.push(info.id)
   }
   const created =
-    tool === 'merge-pdf'
+    MULTI.has(tool)
       ? [await createJob(tool, ids, settings)]
       : (await createBatch(tool, ids, settings, ids.length > 1 ? `batch-${Date.now().toString(36)}` : undefined)).jobs
   for (const job of created) jobs.set(job.id, job)
@@ -258,6 +409,10 @@ export async function start(tool = activeTool, settings = readSettings(tool)) {
   if (busy || items.length === 0) return []
   if (tool === 'merge-pdf' && items.length < 2) {
     say(t('needTwoPdfs'))
+    return []
+  }
+  if (tool === 'split-pdf' && !String(settings.ranges ?? '').trim()) {
+    say(t('needRanges'))
     return []
   }
   busy = true
@@ -330,6 +485,14 @@ export function waitForJobs(ids, { signal, onProgress } = {}) {
 
 export const getJobs = () => [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt)
 
+const clock = (seconds) => {
+  const whole = Math.round(seconds)
+  const h = Math.floor(whole / 3600)
+  const m = Math.floor((whole % 3600) / 60)
+  const sec = String(whole % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
 function describe(job) {
   const r = job.result
   if (!r) return ''
@@ -340,6 +503,13 @@ function describe(job) {
     return t('imageDone', { name: r.name, before: formatBytes(d.inputBytes), after: formatBytes(d.outputBytes), saved: saved >= 0 ? `−${saved}%` : `+${-saved}%`, width: d.width, height: d.height }) + (d.note ? ` · ${d.note}` : '')
   }
   if (job.tool === 'merge-pdf') return t('pdfDone', { name: r.name, files: d.inputs.length, pages: d.pages, size: formatBytes(r.size) })
+  if (job.tool === 'images-to-pdf') return t('imagesPdfDone', { name: r.name, pages: d.pages, size: formatBytes(r.size) })
+  if (job.tool === 'split-pdf') return t('splitDone', { name: r.name, pages: d.pages, source: d.sourcePages, size: formatBytes(r.size) })
+  if (job.tool === 'number-pdf') return t('numberDone', { name: r.name, pages: d.pages, first: d.firstNumber, size: formatBytes(r.size) })
+  const length = d.seconds != null ? clock(d.seconds) : '?'
+  if (job.tool === 'trim-video') return t('trimDone', { name: r.name, length, before: formatBytes(d.inputBytes), size: formatBytes(d.outputBytes), width: d.width ?? '?', height: d.height ?? '?' })
+  if (job.tool === 'video-to-gif') return t('gifDone', { name: r.name, frames: d.frames ?? '?', width: d.width, height: d.height, before: formatBytes(d.inputBytes), size: formatBytes(d.outputBytes) })
+  if (job.tool === 'extract-audio') return t('audioDone', { name: r.name, length, before: formatBytes(d.inputBytes), size: formatBytes(d.outputBytes) })
   return t('videoDone', { name: r.name, size: formatBytes(d.outputBytes), before: formatBytes(d.inputBytes), width: d.width ?? '?', height: d.height ?? '?' })
 }
 
@@ -396,7 +566,7 @@ function jobNode(job) {
       saved.textContent = t('savedAsName', { name: savedNames.get(job.id) })
       li.append(saved)
     }
-    if (job.tool === 'compress-image' && job.result.size < 20 * 1024 * 1024) {
+    if ((job.tool === 'compress-image' || job.tool === 'video-to-gif') && job.result.size < 20 * 1024 * 1024) {
       const img = document.createElement('img')
       img.src = resultUrl(job.id)
       img.alt = t('previewOf', { name: job.result.name })
@@ -590,6 +760,7 @@ export function boot() {
     })
   }
   $('#image-mode').addEventListener('change', syncImageMode)
+  $('#preview').addEventListener('click', () => void openPreview())
   $('#choose').addEventListener('click', chooseFiles)
   $('#file-input').addEventListener('change', (event) => {
     stage([...event.target.files].map(fileSource))

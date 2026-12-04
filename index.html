@@ -19,8 +19,14 @@
           <h2 id="tool-heading" class="sr-only" data-i18n="toolHeading"></h2>
           <div class="tabs" role="tablist" data-i18n-attr="aria-label:toolHeading">
             <button id="tab-image" type="button" role="tab" aria-controls="panel-image" data-tool="compress-image" data-i18n="toolImage"></button>
+            <button id="tab-imagespdf" type="button" role="tab" aria-controls="panel-imagespdf" data-tool="images-to-pdf" data-i18n="toolImagesPdf"></button>
             <button id="tab-pdf" type="button" role="tab" aria-controls="panel-pdf" data-tool="merge-pdf" data-i18n="toolPdf"></button>
+            <button id="tab-split" type="button" role="tab" aria-controls="panel-split" data-tool="split-pdf" data-i18n="toolSplit"></button>
+            <button id="tab-number" type="button" role="tab" aria-controls="panel-number" data-tool="number-pdf" data-i18n="toolNumber"></button>
             <button id="tab-video" type="button" role="tab" aria-controls="panel-video" data-tool="convert-video" data-i18n="toolVideo"></button>
+            <button id="tab-trim" type="button" role="tab" aria-controls="panel-trim" data-tool="trim-video" data-i18n="toolTrim"></button>
+            <button id="tab-gif" type="button" role="tab" aria-controls="panel-gif" data-tool="video-to-gif" data-i18n="toolGif"></button>
+            <button id="tab-audio" type="button" role="tab" aria-controls="panel-audio" data-tool="extract-audio" data-i18n="toolAudio"></button>
           </div>
 
           <section id="panel-image" class="panel" role="tabpanel" aria-labelledby="tab-image" data-tool="compress-image">
@@ -48,10 +54,56 @@
               <label for="image-width" data-i18n="maxWidth"></label>
               <input id="image-width" type="number" min="0" max="20000" step="1" value="" inputmode="numeric" data-i18n-attr="placeholder:keepOriginal" />
             </div>
+            <div class="row panel-actions">
+              <button id="preview" type="button" data-i18n="previewButton"></button>
+              <span class="hint" data-i18n="previewHint"></span>
+            </div>
+          </section>
+
+          <section id="panel-imagespdf" class="panel" role="tabpanel" aria-labelledby="tab-imagespdf" data-tool="images-to-pdf" hidden>
+            <p class="lead" data-i18n="imagesPdfLead"></p>
+            <div class="grid">
+              <label for="pdfimg-size" data-i18n="pageSize"></label>
+              <select id="pdfimg-size">
+                <option value="fit" data-i18n="pageFit"></option>
+                <option value="a4">A4</option>
+                <option value="letter">Letter</option>
+              </select>
+            </div>
           </section>
 
           <section id="panel-pdf" class="panel" role="tabpanel" aria-labelledby="tab-pdf" data-tool="merge-pdf" hidden>
             <p class="lead" data-i18n="pdfLead"></p>
+          </section>
+
+          <section id="panel-split" class="panel" role="tabpanel" aria-labelledby="tab-split" data-tool="split-pdf" hidden>
+            <p class="lead" data-i18n="splitLead"></p>
+            <div class="grid">
+              <label for="split-ranges" data-i18n="pagesToKeep"></label>
+              <input id="split-ranges" type="text" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:rangesExample" />
+            </div>
+          </section>
+
+          <section id="panel-number" class="panel" role="tabpanel" aria-labelledby="tab-number" data-tool="number-pdf" hidden>
+            <p class="lead" data-i18n="numberLead"></p>
+            <div class="grid">
+              <label for="number-position" data-i18n="numberPosition"></label>
+              <select id="number-position">
+                <option value="bottom-center" data-i18n="posBottomCenter"></option>
+                <option value="bottom-right" data-i18n="posBottomRight"></option>
+                <option value="bottom-left" data-i18n="posBottomLeft"></option>
+                <option value="top-center" data-i18n="posTopCenter"></option>
+                <option value="top-right" data-i18n="posTopRight"></option>
+                <option value="top-left" data-i18n="posTopLeft"></option>
+              </select>
+              <label for="number-style" data-i18n="numberStyle"></label>
+              <select id="number-style">
+                <option value="n" data-i18n="styleNumber"></option>
+                <option value="total" data-i18n="styleTotal"></option>
+              </select>
+              <label for="number-start" data-i18n="numberStart"></label>
+              <input id="number-start" type="number" min="0" max="100000" step="1" value="1" inputmode="numeric" />
+            </div>
           </section>
 
           <section id="panel-video" class="panel" role="tabpanel" aria-labelledby="tab-video" data-tool="convert-video" hidden>
@@ -70,6 +122,63 @@
                 <option value="high" data-i18n="qHigh"></option>
                 <option value="balanced" data-i18n="qBalanced" selected></option>
                 <option value="small" data-i18n="qSmall"></option>
+              </select>
+            </div>
+          </section>
+
+          <section id="panel-trim" class="panel" role="tabpanel" aria-labelledby="tab-trim" data-tool="trim-video" hidden>
+            <p class="lead" data-i18n="trimLead"></p>
+            <div class="grid">
+              <label for="trim-start" data-i18n="trimStart"></label>
+              <input id="trim-start" type="text" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:trimStartExample" />
+              <label for="trim-end" data-i18n="trimEnd"></label>
+              <input id="trim-end" type="text" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:trimEndExample" />
+              <label for="trim-format" data-i18n="outputFormat"></label>
+              <select id="trim-format">
+                <option value="mp4">MP4</option>
+                <option value="webm">WebM</option>
+                <option value="mkv">MKV</option>
+                <option value="mov">MOV</option>
+                <option value="avi">AVI</option>
+              </select>
+              <label for="trim-quality" data-i18n="videoQuality"></label>
+              <select id="trim-quality">
+                <option value="high" data-i18n="qHigh"></option>
+                <option value="balanced" data-i18n="qBalanced" selected></option>
+                <option value="small" data-i18n="qSmall"></option>
+              </select>
+            </div>
+          </section>
+
+          <section id="panel-gif" class="panel" role="tabpanel" aria-labelledby="tab-gif" data-tool="video-to-gif" hidden>
+            <p class="lead" data-i18n="gifLead"></p>
+            <div class="grid">
+              <label for="gif-start" data-i18n="gifStart"></label>
+              <input id="gif-start" type="text" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:trimStartExample" />
+              <label for="gif-duration" data-i18n="gifDuration"></label>
+              <input id="gif-duration" type="number" min="1" max="30" step="1" value="5" inputmode="numeric" />
+              <label for="gif-width" data-i18n="gifWidth"></label>
+              <input id="gif-width" type="number" min="64" max="1280" step="1" value="480" inputmode="numeric" />
+              <label for="gif-fps" data-i18n="gifFps"></label>
+              <input id="gif-fps" type="number" min="1" max="30" step="1" value="12" inputmode="numeric" />
+            </div>
+          </section>
+
+          <section id="panel-audio" class="panel" role="tabpanel" aria-labelledby="tab-audio" data-tool="extract-audio" hidden>
+            <p class="lead" data-i18n="audioLead"></p>
+            <div class="grid">
+              <label for="audio-format" data-i18n="outputFormat"></label>
+              <select id="audio-format">
+                <option value="mp3">MP3</option>
+                <option value="m4a">M4A (AAC)</option>
+                <option value="ogg">Ogg (Opus)</option>
+                <option value="wav">WAV</option>
+              </select>
+              <label for="audio-quality" data-i18n="audioQuality"></label>
+              <select id="audio-quality">
+                <option value="high" data-i18n="aHigh"></option>
+                <option value="balanced" data-i18n="aBalanced" selected></option>
+                <option value="small" data-i18n="aSmall"></option>
               </select>
             </div>
           </section>

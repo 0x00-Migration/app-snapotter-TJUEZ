@@ -270,6 +270,103 @@ test('window: still usable in a narrow window and in dark mode', async ({ app, a
   expect(overflow).toBe(false)
 })
 
+
+// ---------------------------------------------------------------------------------------------- more tools
+
+test('window: nine tools, each with its own settings', async ({ app }) => {
+  await expect(app!.getByRole('tab')).toHaveCount(9)
+  await tab(app, 'Split PDF').click()
+  await expect(app!.getByLabel('Pages to keep')).toBeVisible()
+  await tab(app, 'Number PDF pages').click()
+  await expect(app!.getByLabel('Where')).toHaveValue('Bottom, centre')
+  await tab(app, 'Trim video').click()
+  await expect(app!.getByLabel('End')).toBeVisible()
+  await tab(app, 'Video to GIF').click()
+  await expect(app!.getByLabel('Frames per second')).toHaveValue('12')
+  await tab(app, 'Extract audio').click()
+  await expect(app!.getByLabel('Output format')).toHaveValue('MP3')
+  await tab(app, 'Images to PDF').click()
+  await expect(app!.getByLabel('Page size')).toHaveValue('Same as the picture')
+})
+
+test('images to pdf: pictures become pages in the chosen order', async ({ app, acde }) => {
+  const a = await photo('one.png', 400, 200)
+  const b = await photo('two.jpg', 200, 400, 'jpeg')
+  await tab(app, 'Images to PDF').click()
+  await pick(app, acde, a, b)
+  await app!.getByRole('button', { name: 'Move up' }).nth(1).click()
+  await expect(app!.locator('#staged li').first()).toContainText('two.jpg')
+  await app!.getByLabel('Page size').selectOption('a4')
+  await app!.getByRole('button', { name: 'Make one PDF' }).click()
+  await expect(jobs(app)).toContainText('2 pages', { timeout: SLOW })
+  await app!.getByRole('button', { name: /^Save two-and-1-more.pdf to the Downloads folder$/ }).click()
+  const doc = await PDFDocument.load(await readBack(acde, 'downloads', 'two-and-1-more.pdf'))
+  expect(doc.getPageCount()).toBe(2)
+  expect(Math.round(doc.getPage(0).getSize().width)).toBe(595) // the tall picture first: portrait A4
+  expect(Math.round(doc.getPage(1).getSize().width)).toBe(842) // the wide one: landscape A4
+})
+
+test('split pdf: keep the pages written, and say so when none are written', async ({ app, acde }) => {
+  const book = await pdf('book.pdf', 6)
+  await tab(app, 'Split PDF').click()
+  await pick(app, acde, book)
+  await app!.getByRole('button', { name: 'Start' }).click()
+  await expect(app!.locator('#message')).toContainText('Write which pages to keep')
+  await app!.getByLabel('Pages to keep').fill('6, 2-3')
+  await app!.getByRole('button', { name: 'Start' }).click()
+  await expect(jobs(app)).toContainText('3 of 6 pages', { timeout: SLOW })
+  await app!.getByRole('button', { name: /^Save book-pages-6_2-3.pdf to the Downloads folder$/ }).click()
+  expect((await PDFDocument.load(await readBack(acde, 'downloads', 'book-pages-6_2-3.pdf'))).getPageCount()).toBe(3)
+  // a page past the end fails with the real page count, and the text is kept for another try
+  await pick(app, acde, book)
+  await app!.getByLabel('Pages to keep').fill('9')
+  await app!.getByRole('button', { name: 'Start' }).click()
+  await expect(jobs(app)).toContainText('The PDF has 6 pages; 9 is past the end.', { timeout: SLOW })
+})
+
+test('number pdf: every page gets its number', async ({ app, acde }) => {
+  const doc = await pdf('plain.pdf', 3)
+  await tab(app, 'Number PDF pages').click()
+  await pick(app, acde, doc)
+  await app!.getByLabel('Where').selectOption('top-right')
+  await app!.getByLabel('Style').selectOption('total')
+  await app!.getByLabel('First page number').fill('10')
+  await app!.getByRole('button', { name: 'Start' }).click()
+  await expect(jobs(app)).toContainText('3 pages numbered from 10', { timeout: SLOW })
+  await app!.getByRole('button', { name: /^Save plain-numbered.pdf to the Downloads folder$/ }).click()
+  const out = await readBack(acde, 'downloads', 'plain-numbered.pdf')
+  expect((await PDFDocument.load(out)).getPageCount()).toBe(3)
+  expect(out.length).toBeGreaterThan(readFileSync(doc).length)
+})
+
+test('preview: see the result before starting, slide between before and after, keep the quality', async ({ app, acde }) => {
+  await pick(app, acde, await photo('big.png', 800, 600))
+  await app!.getByRole('button', { name: 'Preview the first picture…' }).click()
+  const dialog = app!.getByRole('dialog', { name: 'Preview of big.png' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('status')).toContainText('Original', { timeout: SLOW })
+  await expect(dialog.getByRole('status')).toContainText('→')
+  await expect(dialog.getByRole('img', { name: 'Result of big.png' })).toBeVisible()
+  await expect(dialog.getByRole('img', { name: 'Original of big.png' })).toBeVisible()
+  // a slider reads out as its text: how much of the picture shows the original
+  await expect(dialog.getByRole('slider', { name: /^Compare/ })).toHaveValue('50% Original')
+  // the slider moves with the keyboard (End = all original)
+  await dialog.getByRole('slider', { name: /^Compare/ }).focus()
+  await app!.press('End')
+  await expect(dialog.getByRole('slider', { name: /^Compare/ })).toHaveValue('100% Original')
+  // a lower quality gives a smaller picture: the status line is rewritten
+  const before = await dialog.getByRole('status').textContent()
+  await dialog.getByLabel('Quality').fill('10')
+  await expect(dialog.getByRole('status')).not.toHaveText(before!, { timeout: SLOW })
+  await dialog.getByRole('button', { name: 'Use this quality' }).click()
+  await expect(app!.getByLabel('Quality (1–100)')).toHaveValue('10')
+})
+
+test('preview: asks for a picture first', async ({ app }) => {
+  await app!.getByRole('button', { name: 'Preview the first picture…' }).click()
+  await expect(app!.locator('#message')).toContainText('Add a picture first')
+})
+
 // ---------------------------------------------------------------------------------------------- video
 
 // The video tests need the bundled ffmpeg (a Linux x86_64 program): they skip themselves where it cannot run.
@@ -298,6 +395,47 @@ const videoTest = test.if(ffmpegRuns)
       await expect(jobs(app)).toContainText(`tiny.${format}`, { timeout: SLOW })
     }
     await expect(jobs(app).getByText('Done')).toHaveCount(3, { timeout: SLOW })
+  })
+
+  videoTest('trim: only the asked part is kept, and a start past the end says so', async ({ app, acde }) => {
+    const clip = video('walk.mp4', 6)
+    await tab(app, 'Trim video').click()
+    await pick(app, acde, clip)
+    await app!.getByLabel('Start').fill('1')
+    await app!.getByLabel('End').fill('0:04')
+    await app!.getByLabel('Output format').selectOption('webm')
+    await app!.getByRole('button', { name: 'Start' }).click()
+    await expect(jobs(app)).toContainText('walk-trimmed.webm', { timeout: SLOW })
+    await expect(jobs(app)).toContainText('0:03')
+    await pick(app, acde, clip)
+    await app!.getByLabel('Start').fill('2:00')
+    await app!.getByLabel('End').fill('')
+    await app!.getByRole('button', { name: 'Start' }).click()
+    await expect(jobs(app)).toContainText('past the end', { timeout: SLOW })
+  })
+
+  videoTest('gif: a short animated picture appears in the list', async ({ app, acde }) => {
+    const clip = video('dance.mp4', 5)
+    await tab(app, 'Video to GIF').click()
+    await pick(app, acde, clip)
+    await app!.getByLabel('Length (seconds)').fill('2')
+    await app!.getByLabel('Width (px)').fill('160')
+    await app!.getByLabel('Frames per second').fill('8')
+    await app!.getByRole('button', { name: 'Start' }).click()
+    await expect(jobs(app)).toContainText('dance.gif', { timeout: SLOW })
+    await expect(jobs(app)).toContainText('160×120')
+    await expect(app!.getByRole('img', { name: 'Preview of dance.gif' })).toBeVisible()
+  })
+
+  videoTest('audio: the sound track is saved in the chosen format', async ({ app, acde }) => {
+    const clip = video('talk.mp4', 3)
+    await tab(app, 'Extract audio').click()
+    await pick(app, acde, clip)
+    await app!.getByLabel('Output format').selectOption('m4a')
+    await app!.getByRole('button', { name: 'Start' }).click()
+    await expect(jobs(app)).toContainText('talk.m4a', { timeout: SLOW })
+    await app!.getByRole('button', { name: /^Save talk.m4a to the Downloads folder$/ }).click()
+    expect((await readBack(acde, 'downloads', 'talk.m4a')).length).toBeGreaterThan(1000)
   })
 
   videoTest('a running conversion can be cancelled', async ({ app, acde }) => {
@@ -424,6 +562,39 @@ test('actions: retry_job queues a failed job again and reports why it fails', as
   expect((await refused(acde, 'retry_job', { jobId: ok.jobId })).code).toBe('bad_state')
 })
 
+test('actions: split_pdf, number_pdf and images_to_pdf work on files in Documents and Pictures', async ({ acde }) => {
+  await putFile(acde, 'documents', 'report.pdf', await pdf('report.pdf', 5))
+  const split = await act(acde, 'split_pdf', { root: 'documents', path: 'report.pdf', ranges: '4-5,1' })
+  expect(split.details).toMatchObject({ pages: 3, sourcePages: 5 })
+  expect(split.savedAs).toBe('report-pages-4-5_1.pdf')
+  expect((await PDFDocument.load(await readBack(acde, 'downloads', 'report-pages-4-5_1.pdf'))).getPageCount()).toBe(3)
+  const past = await refused(acde, 'split_pdf', { root: 'documents', path: 'report.pdf', ranges: '8' })
+  expect(past.message).toContain('The PDF has 5 pages; 8 is past the end.')
+  expect((await refused(acde, 'split_pdf', { root: 'documents', path: 'report.pdf' })).code).toBe('bad_args')
+
+  const numbered = await act(acde, 'number_pdf', { root: 'documents', path: 'report.pdf', position: 'bottom-left', start: '3', withTotal: true })
+  expect(numbered.details).toMatchObject({ pages: 5, firstNumber: 3 })
+  expect(numbered.savedAs).toBe('report-numbered.pdf')
+  expect((await refused(acde, 'number_pdf', { root: 'documents', path: 'report.pdf', position: 'middle' })).message).toContain('must be one of')
+
+  await putFile(acde, 'pictures', 'a.png', await photo('a.png', 300, 200))
+  await putFile(acde, 'pictures', 'b.png', await photo('b.png', 200, 300))
+  const made = await act(acde, 'images_to_pdf', { files: [{ root: 'pictures', path: 'b.png' }, { root: 'pictures', path: 'a.png' }], pageSize: 'letter' })
+  expect(made.details.pages).toBe(2)
+  expect(made.savedAs).toBe('b-and-1-more.pdf')
+  const out = await PDFDocument.load(await readBack(acde, 'downloads', 'b-and-1-more.pdf'))
+  expect(Math.round(out.getPage(0).getSize().width)).toBe(612)
+  expect(Math.round(out.getPage(1).getSize().width)).toBe(792)
+  expect((await refused(acde, 'images_to_pdf', { files: [{ root: 'documents', path: 'report.pdf' }] })).message).toContain('is not a picture')
+})
+
+test('actions: convert_batch accepts the PDF tools too, one result per file', async ({ acde }) => {
+  await putFile(acde, 'documents', 'x.pdf', await pdf('x.pdf', 4))
+  await putFile(acde, 'documents', 'y.pdf', await pdf('y.pdf', 2))
+  const batch = await act(acde, 'convert_batch', { tool: 'split-pdf', ranges: '1-2', files: [{ root: 'documents', path: 'x.pdf' }, { root: 'documents', path: 'y.pdf' }] })
+  expect(batch.jobs.map((job: any) => job.details.pages)).toEqual([2, 2])
+})
+
 {
   videoTest('convert_video reports progress while it waits and saves the result', async ({ acde }) => {
       await putFile(acde, 'videos', 'trip.mp4', video('trip.mp4', 3))
@@ -432,6 +603,21 @@ test('actions: retry_job queues a failed job again and reports why it fails', as
     expect(result.name).toBe('trip.mkv')
     expect(result.details).toMatchObject({ format: 'mkv', width: 320, height: 240 })
     expect(await names(acde, 'downloads')).toContain('trip.mkv')
+  })
+
+  videoTest('trim_video, video_to_gif and extract_audio answer with what they made', async ({ acde }) => {
+    await putFile(acde, 'videos', 'show.mp4', video('show.mp4', 6))
+    const trimmed = await act(acde, 'trim_video', { root: 'videos', path: 'show.mp4', start: '0:01', end: 4, format: 'mkv' })
+    expect(trimmed.savedAs).toBe('show-trimmed.mkv')
+    expect(trimmed.details.seconds).toBeCloseTo(3, 0)
+    const gif = await act(acde, 'video_to_gif', { root: 'videos', path: 'show.mp4', duration: '2', width: 160, fps: 8 })
+    expect(gif.details).toMatchObject({ format: 'gif', width: 160 })
+    expect(gif.savedAs).toBe('show.gif')
+    const audio = await act(acde, 'extract_audio', { root: 'videos', path: 'show.mp4', format: 'ogg', quality: 'small' })
+    expect(audio.savedAs).toBe('show.ogg')
+    expect(audio.outputBytes).toBeGreaterThan(1000)
+    expect((await refused(acde, 'video_to_gif', { root: 'videos', path: 'show.mp4', duration: 99 })).code).toBe('bad_args')
+    expect((await refused(acde, 'trim_video', { root: 'videos', path: 'show.mp4', start: '5', end: '2' })).message).toContain('end must be after start')
   })
 
   videoTest('a file that is not a video is reported as a failed job', async ({ acde }) => {

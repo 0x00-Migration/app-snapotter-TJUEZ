@@ -390,8 +390,547 @@
       "longRunning": true
     },
     {
+      "name": "trim_video",
+      "description": "Cuts a part out of a video: from start to end (seconds like \"90\" or clock times like \"1:30\"; the end is optional) into a new file, in mp4, webm, mkv, mov or avi. The cut is exact because the part is encoded again. The job shows in the window with live progress and the action reports it while it waits; the result is saved into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "start": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Where to start, in seconds (\"90\") or as a clock time (\"1:30\"). Default: the beginning."
+          },
+          "end": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Where to stop, in seconds or as a clock time. Default: the end of the video."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "webm",
+              "mkv",
+              "mov",
+              "avi"
+            ],
+            "description": "Output container (default mp4)."
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "high",
+              "balanced",
+              "small"
+            ],
+            "description": "High keeps more detail, small gives the smallest file (default balanced)."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "video_to_gif",
+      "description": "Makes a short animated GIF from a video: from start, duration seconds (1 to 30, default 5), width pixels wide (64 to 1280, default 480) and fps frames per second (1 to 30, default 12). Waits for the job and saves the GIF into Downloads unless saveToDownloads is false. Returns the frame count and size.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "start": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Where to start, in seconds (\"90\") or as a clock time (\"1:30\"). Default: the beginning."
+          },
+          "duration": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Length of the GIF in seconds, 1 to 30 (default 5).",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "width": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Width in pixels, 64 to 1280 (default 480).",
+            "minimum": 64,
+            "maximum": 1280
+          },
+          "fps": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Frames per second, 1 to 30 (default 12).",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "extract_audio",
+      "description": "Saves the sound track of a video as an audio file: mp3 (default), m4a, ogg or wav, with quality high, balanced (default) or small. A video without sound fails with a clear message. Waits for the job and saves the file into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "m4a",
+              "ogg",
+              "wav"
+            ],
+            "description": "Audio format (default mp3)."
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "high",
+              "balanced",
+              "small"
+            ],
+            "description": "High keeps more detail, small gives the smallest file (default balanced)."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "split_pdf",
+      "description": "Keeps only some pages of one PDF as a new PDF. Takes the PDF's root and path and ranges such as \"1-3,5\" (pages 1, 2, 3 and 5; \"8-\" means page 8 to the end; the order written is the order kept). A page past the end fails with the real page count. Waits for the job and saves the result into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "ranges": {
+            "type": "string",
+            "description": "Pages to keep, in the order wanted: \"1-3,5\" is pages 1, 2, 3 and 5; \"8-\" is page 8 to the last; \"5,1\" puts page 5 first.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path",
+          "ranges"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "number_pdf",
+      "description": "Writes the page number on every page of one PDF: position (default bottom-center), start (the first number, default 1) and withTotal (true writes \"3 of 12\"). Waits for the job and saves the result into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "bottom-center",
+              "bottom-right",
+              "bottom-left",
+              "top-center",
+              "top-right",
+              "top-left"
+            ],
+            "description": "Where the number goes (default bottom-center)."
+          },
+          "start": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Number of the first page (default 1).",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "withTotal": {
+            "type": "boolean",
+            "description": "Write \"3 of 12\" instead of \"3\"."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "images_to_pdf",
+      "description": "Turns pictures into one PDF, one page per picture in the order given. Takes files, a list of {root, path}, and pageSize: fit (each page as big as its picture, default), a4 or letter (the picture is centred, the page turns to landscape for a wide picture). Waits for the job and saves the PDF into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "enum": [
+                    "documents",
+                    "pictures",
+                    "videos",
+                    "downloads"
+                  ],
+                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "root",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The pictures, in page order."
+          },
+          "pageSize": {
+            "type": "string",
+            "enum": [
+              "fit",
+              "a4",
+              "letter"
+            ],
+            "description": "Page size (default fit)."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
       "name": "convert_batch",
-      "description": "Runs the same conversion on many files at once as one batch: tool \"compress-image\" or \"convert-video\", the files as a list of {root, path}, and the settings for that tool (format, quality, targetSizeKb, maxWidth for images; format, quality for videos). The batch shows in the window with an overall progress bar and one bar per file. The action waits until every file has finished and returns one entry per file.",
+      "description": "Runs the same one-file tool on many files at once as one batch: tool compress-image, convert-video, trim-video, video-to-gif, extract-audio, split-pdf or number-pdf, the files as a list of {root, path}, and the settings of that tool (the same names the single-file actions take). The batch shows in the window with an overall progress bar and one bar per file. The action waits until every file has finished and returns one entry per file.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -399,9 +938,14 @@
             "type": "string",
             "enum": [
               "compress-image",
-              "convert-video"
+              "convert-video",
+              "trim-video",
+              "video-to-gif",
+              "extract-audio",
+              "split-pdf",
+              "number-pdf"
             ],
-            "description": "Which conversion to run."
+            "description": "Which tool to run on every file."
           },
           "files": {
             "type": "array",
@@ -437,14 +981,14 @@
           },
           "format": {
             "type": "string",
-            "description": "Output format. Images: same (default), jpeg, png, webp, avif, gif, tiff. Videos: mp4 (default), webm, mkv, mov, avi."
+            "description": "Output format. Images: same (default), jpeg, png, webp, avif, gif, tiff. Videos: mp4 (default), webm, mkv, mov, avi. Audio: mp3 (default), m4a, ogg, wav."
           },
           "quality": {
             "type": [
               "number",
               "string"
             ],
-            "description": "Images: a number from 1 to 100 (default 80). Videos: high, balanced (default) or small."
+            "description": "Images: a number from 1 to 100 (default 80). Videos and audio: high, balanced (default) or small."
           },
           "targetSizeKb": {
             "type": [
@@ -463,6 +1007,69 @@
             "description": "Shrink pictures wider than this many pixels (default: keep the size).",
             "minimum": 1,
             "maximum": 20000
+          },
+          "start": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Where to start, in seconds (\"90\") or as a clock time (\"1:30\"). Default: the beginning."
+          },
+          "end": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Where to stop, in seconds or as a clock time. Default: the end of the video."
+          },
+          "duration": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "GIF length in seconds, 1 to 30 (default 5).",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "width": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "GIF width in pixels (default 480).",
+            "minimum": 64,
+            "maximum": 1280
+          },
+          "fps": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "GIF frames per second (default 12).",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "ranges": {
+            "type": "string",
+            "description": "Pages to keep, in the order wanted: \"1-3,5\" is pages 1, 2, 3 and 5; \"8-\" is page 8 to the last; \"5,1\" puts page 5 first.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "bottom-center",
+              "bottom-right",
+              "bottom-left",
+              "top-center",
+              "top-right",
+              "top-left"
+            ],
+            "description": "Where the number goes (default bottom-center)."
+          },
+          "withTotal": {
+            "type": "boolean",
+            "description": "number-pdf: write \"3 of 12\" instead of \"3\"."
           },
           "saveToDownloads": {
             "type": "boolean",

@@ -10,13 +10,19 @@
 //   DELETE /api/jobs/:id               cancel a job, or forget a finished one
 //   GET    /api/jobs/:id/result        the result file (download)
 //   GET    /api/jobs/:id/result/range?offset=&length=   a piece of it (for saving through acde:fs)
+//   POST   /api/preview?format=&mode=&quality=&targetSizeKb=&maxWidth=   raw image bytes (<= 32 MiB) -> the result as it would be saved,
+//                                      with its sizes in x-input-bytes, x-output-bytes, x-width, x-height, x-note
 //   GET    /api/events                 server-sent events: a snapshot, then every job change
-import { JobError, ffmpegAvailable } from './convert'
-import type { Store, Tool } from './queue'
-import { settingsFor } from './settings'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { JobError, compressImage, ffmpegAvailable } from './convert'
+import { MIME } from './formats'
+import type { Store } from './queue'
+import { imageSettings, settingsFor } from './settings'
+import { TOOLS, type Tool } from './tools'
 
 const MAX_CHUNK = 16 * 1024 * 1024
-const TOOLS: Tool[] = ['compress-image', 'merge-pdf', 'convert-video']
+const MAX_PREVIEW = 32 * 1024 * 1024
 
 export function createApp(store: Store) {
   const json = (body: unknown, status = 200) => Response.json(body, { status })
@@ -77,6 +83,43 @@ export function createApp(store: Store) {
     return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } })
   }
 
+  // One preview at a time: each decodes a whole picture, and the app shares 1 GiB with the page.
+  let previewQueue: Promise<unknown> = Promise.resolve()
+
+  /** Compress the posted picture with the settings in the query and return it, so the page can show it beside the original. */
+  async function preview(request: Request, url: URL): Promise<Response> {
+    const settings = imageSettings(Object.fromEntries(url.searchParams))
+    const bytes = new Uint8Array(await request.arrayBuffer())
+    if (bytes.length === 0) throw new JobError('Send the picture as the request body.', 'bad_input')
+    if (bytes.length > MAX_PREVIEW) throw new JobError('This picture is too large to preview (limit 32 MB); the conversion itself has no such limit.', 'too_large')
+    const run = async () => {
+      const dir = await mkdtemp(join(store.dir, 'preview-'))
+      try {
+        await writeFile(join(dir, 'in'), bytes)
+        const result = await compressImage(join(dir, 'in'), join(dir, 'out'), settings)
+        const out = Bun.file(join(dir, 'out'))
+        const body = new Uint8Array(await out.arrayBuffer())
+        return new Response(body, {
+          headers: {
+            'content-type': MIME[result.format] ?? 'application/octet-stream',
+            'x-input-bytes': String(result.inputBytes),
+            'x-output-bytes': String(result.outputBytes),
+            'x-width': String(result.width),
+            'x-height': String(result.height),
+            'x-format': result.format,
+            'x-note': encodeURIComponent(result.note ?? ''),
+            'access-control-expose-headers': 'x-input-bytes, x-output-bytes, x-width, x-height, x-format, x-note',
+          },
+        })
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+    const turn = previewQueue.then(run, run)
+    previewQueue = turn.catch(() => {})
+    return turn
+  }
+
   return async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const path = url.pathname
@@ -84,6 +127,7 @@ export function createApp(store: Store) {
     try {
       if (path === '/api/health') return json({ ok: true, app: 'snapotter', ffmpeg: ffmpegAvailable() })
       if (path === '/api/events') return events(request)
+      if (path === '/api/preview' && method === 'POST') return await preview(request, url)
 
       if (path === '/api/uploads' && method === 'POST') {
         const input = await body(request)

@@ -10,8 +10,20 @@ export function kindOf(name) {
   return 'other'
 }
 
-export const TOOL_KIND = { 'compress-image': 'image', 'merge-pdf': 'pdf', 'convert-video': 'video' }
+// In the order of the tabs. MULTI tools turn all their files into one result, in the order listed.
+export const TOOL_KIND = {
+  'compress-image': 'image',
+  'images-to-pdf': 'image',
+  'merge-pdf': 'pdf',
+  'split-pdf': 'pdf',
+  'number-pdf': 'pdf',
+  'convert-video': 'video',
+  'trim-video': 'video',
+  'video-to-gif': 'video',
+  'extract-audio': 'video',
+}
 export const TOOLS = Object.keys(TOOL_KIND)
+export const MULTI = new Set(['merge-pdf', 'images-to-pdf'])
 
 export function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`
@@ -26,7 +38,8 @@ export function formatBytes(bytes) {
 }
 
 export function pickerTypes(tool) {
-  if (tool === 'compress-image') return [{ description: 'Images', accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.tif', '.tiff', '.bmp', '.heif', '.svg'] } }]
-  if (tool === 'merge-pdf') return [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }]
+  const kind = TOOL_KIND[tool]
+  if (kind === 'image') return [{ description: 'Images', accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.tif', '.tiff', '.bmp', '.heif', '.svg'] } }]
+  if (kind === 'pdf') return [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }]
   return [{ description: 'Video', accept: { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.avi', '.mkv', '.mpg', '.mpeg', '.wmv', '.flv', '.ogv', '.3gp', '.ts', '.mts'] } }]
 }

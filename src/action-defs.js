@@ -30,6 +30,13 @@ const videoSettings = {
   format: { type: 'string', enum: ['mp4', 'webm', 'mkv', 'mov', 'avi'], description: 'Output container (default mp4).' },
   quality: { type: 'string', enum: ['high', 'balanced', 'small'], description: 'High keeps more detail, small gives the smallest file (default balanced).' },
 }
+const timeArg = (description) => ({ type: ['number', 'string'], description })
+const videoFormats = { type: 'string', enum: ['mp4', 'webm', 'mkv', 'mov', 'avi'], description: 'Output container (default mp4).' }
+const audioFormats = { type: 'string', enum: ['mp3', 'm4a', 'ogg', 'wav'], description: 'Audio format (default mp3).' }
+const startArg = timeArg('Where to start, in seconds ("90") or as a clock time ("1:30"). Default: the beginning.')
+const endArg = timeArg('Where to stop, in seconds or as a clock time. Default: the end of the video.')
+const rangesArg = str('Pages to keep, in the order wanted: "1-3,5" is pages 1, 2, 3 and 5; "8-" is page 8 to the last; "5,1" puts page 5 first.', { minLength: 1, maxLength: 200 })
+const positionArg = { type: 'string', enum: ['bottom-center', 'bottom-right', 'bottom-left', 'top-center', 'top-right', 'top-left'], description: 'Where the number goes (default bottom-center).' }
 const jobOutput = out({
   jobId: { type: 'string' },
   status: { type: 'string' },
@@ -88,17 +95,93 @@ export const ACTIONS = [
     longRunning: true,
   },
   {
-    name: 'convert_batch',
+    name: 'trim_video',
     description:
-      'Runs the same conversion on many files at once as one batch: tool "compress-image" or "convert-video", the files as a list of {root, path}, and the settings for that tool (format, quality, targetSizeKb, maxWidth for images; format, quality for videos). The batch shows in the window with an overall progress bar and one bar per file. The action waits until every file has finished and returns one entry per file.',
+      'Cuts a part out of a video: from start to end (seconds like "90" or clock times like "1:30"; the end is optional) into a new file, in mp4, webm, mkv, mov or avi. The cut is exact because the part is encoded again. The job shows in the window with live progress and the action reports it while it waits; the result is saved into Downloads unless saveToDownloads is false.',
+    inputSchema: obj({ ...file.properties, start: startArg, end: endArg, ...videoSettings, saveToDownloads }, ['root', 'path']),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'video_to_gif',
+    description:
+      'Makes a short animated GIF from a video: from start, duration seconds (1 to 30, default 5), width pixels wide (64 to 1280, default 480) and fps frames per second (1 to 30, default 12). Waits for the job and saves the GIF into Downloads unless saveToDownloads is false. Returns the frame count and size.',
     inputSchema: obj(
       {
-        tool: { type: 'string', enum: ['compress-image', 'convert-video'], description: 'Which conversion to run.' },
+        ...file.properties,
+        start: startArg,
+        duration: num('Length of the GIF in seconds, 1 to 30 (default 5).', 1, 30),
+        width: num('Width in pixels, 64 to 1280 (default 480).', 64, 1280),
+        fps: num('Frames per second, 1 to 30 (default 12).', 1, 30),
+        saveToDownloads,
+      },
+      ['root', 'path'],
+    ),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'extract_audio',
+    description:
+      'Saves the sound track of a video as an audio file: mp3 (default), m4a, ogg or wav, with quality high, balanced (default) or small. A video without sound fails with a clear message. Waits for the job and saves the file into Downloads unless saveToDownloads is false.',
+    inputSchema: obj({ ...file.properties, format: audioFormats, quality: videoSettings.quality, saveToDownloads }, ['root', 'path']),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'split_pdf',
+    description:
+      'Keeps only some pages of one PDF as a new PDF. Takes the PDF\'s root and path and ranges such as "1-3,5" (pages 1, 2, 3 and 5; "8-" means page 8 to the end; the order written is the order kept). A page past the end fails with the real page count. Waits for the job and saves the result into Downloads unless saveToDownloads is false.',
+    inputSchema: obj({ ...file.properties, ranges: rangesArg, saveToDownloads }, ['root', 'path', 'ranges']),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'number_pdf',
+    description:
+      'Writes the page number on every page of one PDF: position (default bottom-center), start (the first number, default 1) and withTotal (true writes "3 of 12"). Waits for the job and saves the result into Downloads unless saveToDownloads is false.',
+    inputSchema: obj(
+      { ...file.properties, position: positionArg, start: num('Number of the first page (default 1).', 0, 100000), withTotal: { type: 'boolean', description: 'Write "3 of 12" instead of "3".' }, saveToDownloads },
+      ['root', 'path'],
+    ),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'images_to_pdf',
+    description:
+      'Turns pictures into one PDF, one page per picture in the order given. Takes files, a list of {root, path}, and pageSize: fit (each page as big as its picture, default), a4 or letter (the picture is centred, the page turns to landscape for a wide picture). Waits for the job and saves the PDF into Downloads unless saveToDownloads is false.',
+    inputSchema: obj(
+      {
+        files: { type: 'array', minItems: 1, maxItems: 100, items: file, description: 'The pictures, in page order.' },
+        pageSize: { type: 'string', enum: ['fit', 'a4', 'letter'], description: 'Page size (default fit).' },
+        saveToDownloads,
+      },
+      ['files'],
+    ),
+    outputSchema: jobOutput,
+    longRunning: true,
+  },
+  {
+    name: 'convert_batch',
+    description:
+      'Runs the same one-file tool on many files at once as one batch: tool compress-image, convert-video, trim-video, video-to-gif, extract-audio, split-pdf or number-pdf, the files as a list of {root, path}, and the settings of that tool (the same names the single-file actions take). The batch shows in the window with an overall progress bar and one bar per file. The action waits until every file has finished and returns one entry per file.',
+    inputSchema: obj(
+      {
+        tool: { type: 'string', enum: ['compress-image', 'convert-video', 'trim-video', 'video-to-gif', 'extract-audio', 'split-pdf', 'number-pdf'], description: 'Which tool to run on every file.' },
         files: { type: 'array', minItems: 1, maxItems: 100, items: file, description: 'The files to convert.' },
-        format: str('Output format. Images: same (default), jpeg, png, webp, avif, gif, tiff. Videos: mp4 (default), webm, mkv, mov, avi.'),
-        quality: { type: ['number', 'string'], description: 'Images: a number from 1 to 100 (default 80). Videos: high, balanced (default) or small.' },
+        format: str('Output format. Images: same (default), jpeg, png, webp, avif, gif, tiff. Videos: mp4 (default), webm, mkv, mov, avi. Audio: mp3 (default), m4a, ogg, wav.'),
+        quality: { type: ['number', 'string'], description: 'Images: a number from 1 to 100 (default 80). Videos and audio: high, balanced (default) or small.' },
         targetSizeKb: imageSettings.targetSizeKb,
         maxWidth: imageSettings.maxWidth,
+        start: startArg,
+        end: endArg,
+        duration: num('GIF length in seconds, 1 to 30 (default 5).', 1, 30),
+        width: num('GIF width in pixels (default 480).', 64, 1280),
+        fps: num('GIF frames per second (default 12).', 1, 30),
+        ranges: rangesArg,
+        position: positionArg,
+        withTotal: { type: 'boolean', description: 'number-pdf: write "3 of 12" instead of "3".' },
         saveToDownloads,
       },
       ['tool', 'files'],

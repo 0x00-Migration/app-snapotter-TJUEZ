@@ -9,6 +9,13 @@ export type VideoFormat = (typeof VIDEO_FORMATS)[number]
 export const VIDEO_QUALITIES = ['high', 'balanced', 'small'] as const
 export type VideoQuality = (typeof VIDEO_QUALITIES)[number]
 
+export const AUDIO_FORMATS = ['mp3', 'm4a', 'ogg', 'wav'] as const
+export type AudioFormat = (typeof AUDIO_FORMATS)[number]
+export const NUMBER_POSITIONS = ['bottom-center', 'bottom-right', 'bottom-left', 'top-center', 'top-right', 'top-left'] as const
+export type NumberPosition = (typeof NUMBER_POSITIONS)[number]
+export const PAGE_SIZES = ['fit', 'a4', 'letter'] as const
+export type PageSize = (typeof PAGE_SIZES)[number]
+
 export type FileKind = 'image' | 'pdf' | 'video' | 'other'
 
 const IMAGE_EXT = new Set(['jpg', 'jpeg', 'jpe', 'png', 'webp', 'avif', 'gif', 'tif', 'tiff', 'bmp', 'heif', 'svg'])
@@ -40,6 +47,10 @@ export const MIME: Record<string, string> = {
   webm: 'video/webm',
   avi: 'video/x-msvideo',
   mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 }
 
 /** File extension used for an output format name ("jpeg" -> "jpg"). */
@@ -120,4 +131,73 @@ export function formatBytes(bytes: number): string {
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
   return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`
+}
+
+// ---------- trimming, GIFs, audio ----------
+
+/**
+ * A time as people write it: seconds ("90", "12.5") or clock style ("1:30", "01:02:03.5") -> seconds, or null when it
+ * is not a time. A bare number may use a comma as the decimal mark.
+ */
+export function parseTime(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null
+  if (typeof value !== 'string') return null
+  const text = value.trim().replace(',', '.')
+  if (!text) return null
+  const parts = text.split(':')
+  if (parts.length > 3 || parts.some((part) => !/^\d+(\.\d+)?$/.test(part))) return null
+  return parts.reduce((total, part) => total * 60 + Number(part), 0)
+}
+
+/** Seconds -> "1:02" / "1:02:03" for messages. */
+export function formatClock(seconds: number): string {
+  const whole = Math.floor(seconds)
+  const h = Math.floor(whole / 3600)
+  const m = Math.floor((whole % 3600) / 60)
+  const sec = String(whole % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** ffmpeg arguments that turn the first seconds of a video into a GIF (one pass: palette and dither in one graph). */
+export function gifFilter(width: number, fps: number): string {
+  return `fps=${fps},scale=${width}:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`
+}
+
+const AUDIO_KBPS = { high: 256, balanced: 160, small: 96 } as const
+
+/** ffmpeg audio arguments for a target format; WAV ignores the quality. */
+export function audioArgs(format: AudioFormat, quality: VideoQuality): string[] {
+  const rate = `${AUDIO_KBPS[quality]}k`
+  if (format === 'mp3') return ['-c:a', 'libmp3lame', '-b:a', rate]
+  if (format === 'm4a') return ['-c:a', 'aac', '-b:a', rate, '-movflags', '+faststart']
+  if (format === 'ogg') return ['-c:a', 'libopus', '-b:a', `${Math.min(AUDIO_KBPS[quality], 192)}k`]
+  return ['-c:a', 'pcm_s16le']
+}
+
+// ---------- PDF pages ----------
+
+/**
+ * "1-3, 5, 8-" -> zero-based page indices in the order written (duplicates kept: "1,1" copies page 1 twice).
+ * An open end ("8-") runs to the last page. Throws an Error with a sentence a person can act on.
+ */
+export function parsePageRanges(text: string, pageCount: number): number[] {
+  const result: number[] = []
+  const pieces = text.split(/[,;\s]+/).filter(Boolean)
+  if (pieces.length === 0) throw new Error('Say which pages to keep, for example 1-3,5.')
+  for (const piece of pieces) {
+    const match = /^(\d+)?(?:(-)(\d+)?)?$/.exec(piece)
+    if (!match || (!match[1] && !match[3])) throw new Error(`"${piece}" is not a page or a range of pages (use 1-3,5).`)
+    const from = match[1] ? Number(match[1]) : 1
+    const to = match[2] ? (match[3] ? Number(match[3]) : pageCount) : from
+    if (from < 1 || to < 1) throw new Error('Pages are counted from 1.')
+    if (from > pageCount || to > pageCount) throw new Error(`The PDF has ${pageCount} page${pageCount === 1 ? '' : 's'}; ${Math.max(from, to)} is past the end.`)
+    if (to < from) throw new Error(`"${piece}" runs backwards; write it as ${to}-${from}.`)
+    for (let page = from; page <= to; page++) result.push(page - 1)
+  }
+  return result
+}
+
+/** Page labels: "3" or "3 of 12". */
+export function pageLabel(number: number, total: number, withTotal: boolean): string {
+  return withTotal ? `${number} of ${total}` : String(number)
 }

@@ -74,6 +74,8 @@ input, select { border: 1px solid var(--border); background: var(--panel); borde
 .dialog .row { justify-content: flex-end; }
 
 @media (max-width: 860px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .tabs button { flex: none; }
   .body { grid-template-columns: 1fr; overflow-y: auto; }
   .jobs { border-left: 0; border-top: 1px solid var(--border); }
   .grid { grid-template-columns: 1fr; }
@@ -86,3 +88,15 @@ input, select { border: 1px solid var(--border); background: var(--panel); borde
 .jobs-tools { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; }
 .jobs-tools .check { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .jobs-tools input[type="checkbox"] { width: auto; min-height: 0; margin: 0; }
+
+.panel-actions { margin-top: 10px; align-items: center; }
+.hint { color: var(--muted); font-size: 12.5px; }
+.dialog.preview-dialog { width: min(720px, 100%); max-height: 100%; overflow-y: auto; }
+.compare { --cut: 50%; display: grid; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: repeating-conic-gradient(var(--bar) 0 25%, var(--panel) 0 50%) 0 0 / 16px 16px; }
+.compare .layer { grid-area: 1 / 1; width: 100%; max-height: 52vh; object-fit: contain; display: block; }
+.compare .layer.top { clip-path: inset(0 0 0 var(--cut)); }
+.compare-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; }
+.dialog input[type="range"] { padding: 0; min-height: 24px; border: 0; background: none; }
+.preview-quality { align-items: center; flex-wrap: nowrap; }
+.preview-quality input[type="number"] { width: 90px; }
+.preview-quality label { white-space: nowrap; }

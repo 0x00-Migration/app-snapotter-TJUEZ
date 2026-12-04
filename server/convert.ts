@@ -3,11 +3,11 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import sharp from 'sharp'
 import {
-  type ImageFormat, type VideoFormat, type VideoQuality,
-  parseDuration, parseProgressLine, parseVideoSize, videoArgs,
+  type AudioFormat, type ImageFormat, type NumberPosition, type PageSize, type VideoFormat, type VideoQuality,
+  audioArgs, formatClock, gifFilter, pageLabel, parseDuration, parsePageRanges, parseProgressLine, parseVideoSize, videoArgs,
 } from './formats'
 
 export class JobError extends Error {
@@ -157,6 +157,109 @@ export async function mergePdfs(inputs: { path: string; name: string }[], outPat
   return { pages: merged.getPageCount(), inputs: counts, outputBytes: bytes.length }
 }
 
+export interface SplitSettings { ranges: string }
+export interface NumberSettings { position: NumberPosition; start: number; withTotal: boolean }
+export interface ImagesToPdfSettings { pageSize: PageSize }
+
+async function loadPdf(path: string, name: string): Promise<PDFDocument> {
+  try {
+    return await PDFDocument.load(await readFile(path))
+  } catch (error) {
+    throw new JobError(
+      /encrypt/i.test(String((error as Error).message)) ? `${name} is password protected; unlock it first.` : `${name} is not a PDF this app can read.`,
+      'bad_input',
+    )
+  }
+}
+
+/** Keep only the pages named in `ranges` ("1-3,5"), in that order, as a new PDF. */
+export async function splitPdf(inPath: string, name: string, outPath: string, settings: SplitSettings, progress: Progress) {
+  const source = await loadPdf(inPath, name)
+  let indices: number[]
+  try {
+    indices = parsePageRanges(settings.ranges, source.getPageCount())
+  } catch (error) {
+    throw new JobError((error as Error).message, 'bad_settings')
+  }
+  progress(0.2)
+  const out = await PDFDocument.create()
+  try {
+    for (const page of await out.copyPages(source, indices)) out.addPage(page)
+  } catch {
+    throw new JobError(`${name} is not a PDF this app can read.`, 'bad_input')
+  }
+  progress(0.8)
+  const bytes = await out.save()
+  await writeFile(outPath, bytes)
+  return { pages: out.getPageCount(), sourcePages: source.getPageCount(), ranges: settings.ranges, inputBytes: (await stat(inPath)).size, outputBytes: bytes.length }
+}
+
+/** Write "3" or "3 of 12" on every page at a corner or the middle of an edge. */
+export async function numberPdf(inPath: string, name: string, outPath: string, settings: NumberSettings, progress: Progress) {
+  const doc = await loadPdf(inPath, name)
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const pages = doc.getPages()
+  for (const [index, page] of pages.entries()) {
+    const { width, height } = page.getSize()
+    const size = Math.max(8, Math.min(14, Math.min(width, height) / 45))
+    const text = pageLabel(settings.start + index, settings.start + pages.length - 1, settings.withTotal)
+    const textWidth = font.widthOfTextAtSize(text, size)
+    const margin = Math.max(18, size * 2.2)
+    const [vertical, horizontal] = settings.position.split('-') as ['top' | 'bottom', 'left' | 'center' | 'right']
+    const x = horizontal === 'left' ? margin : horizontal === 'right' ? width - margin - textWidth : (width - textWidth) / 2
+    const y = vertical === 'top' ? height - margin : margin - size / 2
+    page.drawText(text, { x, y, size, font, color: rgb(0.2, 0.2, 0.2) })
+    progress((index + 1) / (pages.length + 1))
+  }
+  const bytes = await doc.save()
+  await writeFile(outPath, bytes)
+  return { pages: pages.length, firstNumber: settings.start, inputBytes: (await stat(inPath)).size, outputBytes: bytes.length }
+}
+
+const PAGE_POINTS: Record<Exclude<PageSize, 'fit'>, [number, number]> = { a4: [595.28, 841.89], letter: [612, 792] }
+
+/** One page per picture, in the order given. Pictures are shrunk to at most 2400 px and embedded one at a time to keep memory low. */
+export async function imagesToPdf(inputs: { path: string; name: string }[], outPath: string, settings: ImagesToPdfSettings, progress: Progress) {
+  if (inputs.length === 0) throw new JobError('Choose at least one picture.', 'bad_settings')
+  const doc = await PDFDocument.create()
+  for (const [index, input] of inputs.entries()) {
+    let bytes: Buffer
+    let width: number
+    let height: number
+    try {
+      const { data, info } = await sharp(input.path, { limitInputPixels: 400_000_000 })
+        .rotate()
+        .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 88, mozjpeg: true })
+        .toBuffer({ resolveWithObject: true })
+      bytes = data
+      width = info.width
+      height = info.height
+    } catch (error) {
+      throw new JobError(`${input.name} is not an image this app can read (${(error as Error).message}).`, 'bad_input')
+    }
+    const picture = await doc.embedJpg(bytes)
+    if (settings.pageSize === 'fit') {
+      doc.addPage([width, height]).drawImage(picture, { x: 0, y: 0, width, height })
+    } else {
+      const [pw, ph] = PAGE_POINTS[settings.pageSize]
+      const [pageW, pageH] = width > height ? [ph, pw] : [pw, ph]
+      const margin = 24
+      const scale = Math.min((pageW - 2 * margin) / width, (pageH - 2 * margin) / height)
+      const w = width * scale
+      const h = height * scale
+      doc.addPage([pageW, pageH]).drawImage(picture, { x: (pageW - w) / 2, y: (pageH - h) / 2, width: w, height: h })
+    }
+    progress((index + 1) / (inputs.length + 1))
+  }
+  const out = await doc.save()
+  await writeFile(outPath, out)
+  let inputBytes = 0
+  for (const input of inputs) inputBytes += (await stat(input.path)).size
+  return { pages: inputs.length, inputs: inputs.map((input) => ({ name: input.name })), inputBytes, outputBytes: out.length }
+}
+
 // ---------- video ----------
 
 // In the built package this file is bundled into backend/server.js, so the program sits at bin/ffmpeg next to
@@ -226,4 +329,69 @@ export async function convertVideo(
     format: settings.format, width: info.width, height: info.height, seconds: info.seconds ?? undefined,
     inputBytes, outputBytes: (await stat(outPath)).size,
   }
+}
+
+// ---------- more video tools ----------
+
+export interface TrimSettings { start: number; end?: number; format: VideoFormat; quality: VideoQuality }
+export interface GifSettings { start: number; duration: number; width: number; fps: number }
+export interface AudioSettings { format: AudioFormat; quality: VideoQuality }
+
+async function runWithProgress(
+  args: string[], total: number | null, progress: Progress, signal: AbortSignal | undefined, binary: string, failure: (stderr: string) => string,
+) {
+  progress(0)
+  // the output path is the last argument; -progress must come before it
+  const withProgress = ['-y', ...args.slice(0, -1), '-progress', 'pipe:1', '-nostats', args[args.length - 1]]
+  const { code, stderr } = await runFfmpeg(withProgress, signal, (line) => {
+    const seconds = parseProgressLine(line)
+    if (seconds != null) progress(total ? Math.min(0.99, seconds / total) : null)
+  }, binary)
+  if (signal?.aborted) throw new JobError('Cancelled', 'cancelled')
+  if (code !== 0) {
+    if (code === 137 || code === 9) throw new JobError('ffmpeg was stopped, probably for lack of memory', 'failed')
+    throw new JobError(failure(stderr), 'failed')
+  }
+  progress(1)
+}
+
+const lastLines = (stderr: string) => stderr.trim().split('\n').slice(-3).join(' ')
+
+/** Cut `start`..`end` out of a video and encode it again, so the cut is exact. */
+export async function trimVideo(inPath: string, outPath: string, settings: TrimSettings, progress: Progress, signal?: AbortSignal, binary = FFMPEG) {
+  const inputBytes = (await stat(inPath)).size
+  const info = await probeVideo(inPath, binary)
+  if (!info.width) throw new JobError('This file has no video stream ffmpeg can read.', 'bad_input')
+  const length = info.seconds ?? null
+  if (length != null && settings.start >= length) throw new JobError(`The video is only ${formatClock(length)} long; the start (${formatClock(settings.start)}) is past the end.`, 'bad_settings')
+  const end = settings.end !== undefined && length != null ? Math.min(settings.end, length) : (settings.end ?? length)
+  const span = end != null ? end - settings.start : null
+  const args = ['-ss', String(settings.start), '-i', inPath, ...(span != null ? ['-t', String(span)] : []), '-map', '0:v:0', '-map', '0:a:0?', ...videoArgs(settings.format, settings.quality), outPath]
+  await runWithProgress(args, span, progress, signal, binary, (stderr) => `Trimming failed: ${lastLines(stderr)}`)
+  return { format: settings.format, width: info.width, height: info.height, start: settings.start, seconds: span ?? undefined, inputBytes, outputBytes: (await stat(outPath)).size }
+}
+
+/** A short animated GIF from a video: from `start`, `duration` seconds, `width` pixels wide, `fps` frames per second. */
+export async function videoToGif(inPath: string, outPath: string, settings: GifSettings, progress: Progress, signal?: AbortSignal, binary = FFMPEG) {
+  const inputBytes = (await stat(inPath)).size
+  const info = await probeVideo(inPath, binary)
+  if (!info.width) throw new JobError('This file has no video stream ffmpeg can read.', 'bad_input')
+  if (info.seconds != null && settings.start >= info.seconds) throw new JobError(`The video is only ${formatClock(info.seconds)} long; the start (${formatClock(settings.start)}) is past the end.`, 'bad_settings')
+  const span = info.seconds != null ? Math.min(settings.duration, info.seconds - settings.start) : settings.duration
+  const width = Math.min(settings.width, info.width)
+  const args = ['-ss', String(settings.start), '-t', String(span), '-i', inPath, '-map', '0:v:0', '-vf', gifFilter(width, settings.fps), '-loop', '0', outPath]
+  await runWithProgress(args, span, progress, signal, binary, (stderr) => `GIF conversion failed: ${lastLines(stderr)}`)
+  const out = await sharp(outPath, { animated: true }).metadata()
+  return { format: 'gif', width: out.width, height: out.pageHeight ?? out.height, frames: out.pages, seconds: span, inputBytes, outputBytes: (await stat(outPath)).size }
+}
+
+/** The sound track of a video as MP3, M4A, Ogg (Opus) or WAV. */
+export async function extractAudio(inPath: string, outPath: string, settings: AudioSettings, progress: Progress, signal?: AbortSignal, binary = FFMPEG) {
+  const inputBytes = (await stat(inPath)).size
+  const info = await probeVideo(inPath, binary)
+  const args = ['-i', inPath, '-vn', '-map', '0:a:0', ...audioArgs(settings.format, settings.quality), outPath]
+  await runWithProgress(args, info.seconds, progress, signal, binary, (stderr) =>
+    /matches no streams|does not contain any stream|Output file does not contain/i.test(stderr) ? 'This video has no sound track to extract.' : `Audio extraction failed: ${lastLines(stderr)}`,
+  )
+  return { format: settings.format, seconds: info.seconds ?? undefined, inputBytes, outputBytes: (await stat(outPath)).size }
 }

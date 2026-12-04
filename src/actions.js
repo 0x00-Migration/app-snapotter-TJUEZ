@@ -5,7 +5,7 @@ import { cancelOrRemove } from './api.js'
 import { ACTIONS } from './action-defs.js'
 import * as app from './app.js'
 import { etaSeconds } from './eta.js'
-import { kindOf } from './kinds.js'
+import { TOOL_KIND, kindOf } from './kinds.js'
 import { saveToDownloads } from './save.js'
 
 const typeOf = (value) => (Array.isArray(value) ? 'array' : value === null ? 'null' : Number.isInteger(value) ? 'integer' : typeof value)
@@ -158,6 +158,21 @@ async function settle(jobs, save, call) {
 export function registerActions() {
   const settingsFor = (args, keys) => Object.fromEntries(keys.filter((key) => args[key] !== undefined).map((key) => [key, args[key]]))
   const IMAGE_KEYS = ['format', 'quality', 'targetSizeKb', 'maxWidth']
+  // The settings each one-file tool reads from an action's arguments.
+  const KEYS = {
+    'compress-image': IMAGE_KEYS,
+    'convert-video': ['format', 'quality'],
+    'trim-video': ['start', 'end', 'format', 'quality'],
+    'video-to-gif': ['start', 'duration', 'width', 'fps'],
+    'extract-audio': ['format', 'quality'],
+    'split-pdf': ['ranges'],
+    'number-pdf': ['position', 'start', 'withTotal'],
+    'images-to-pdf': ['pageSize'],
+  }
+  const single = (tool) => async (args, call) => {
+    const { jobs, results } = await run(tool, TOOL_KIND[tool], [args], settingsFor(args, KEYS[tool]), { save: args.saveToDownloads !== false }, call)
+    return finishOne(jobs[0], results[0])
+  }
 
   const handlers = {
     get_status: async () => {
@@ -197,10 +212,17 @@ export function registerActions() {
       const { jobs, results } = await run('merge-pdf', 'pdf', args.files, {}, { save: args.saveToDownloads !== false }, call)
       return finishOne(jobs[0], results[0])
     },
+    trim_video: single('trim-video'),
+    video_to_gif: single('video-to-gif'),
+    extract_audio: single('extract-audio'),
+    split_pdf: single('split-pdf'),
+    number_pdf: single('number-pdf'),
+    images_to_pdf: async (args, call) => {
+      const { jobs, results } = await run('images-to-pdf', 'image', args.files, settingsFor(args, KEYS['images-to-pdf']), { save: args.saveToDownloads !== false }, call)
+      return finishOne(jobs[0], results[0])
+    },
     convert_batch: async (args, call) => {
-      const kind = args.tool === 'compress-image' ? 'image' : 'video'
-      const keys = args.tool === 'compress-image' ? IMAGE_KEYS : ['format', 'quality']
-      const { jobs, results } = await run(args.tool, kind, args.files, settingsFor(args, keys), { save: args.saveToDownloads !== false }, call)
+      const { jobs, results } = await run(args.tool, TOOL_KIND[args.tool], args.files, settingsFor(args, KEYS[args.tool]), { save: args.saveToDownloads !== false }, call)
       return { batch: jobs[0]?.batch ?? null, jobs: results }
     },
     list_jobs: async ({ status }) => ({ jobs: app.getJobs().filter((job) => !status || job.status === status).map(summary) }),
