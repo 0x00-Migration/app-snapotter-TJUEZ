@@ -244,9 +244,8 @@ test('jobs: results are saved to Downloads automatically when the switch is on',
   await expect(jobs(app)).toContainText('Saved to Downloads as auto.webp', { timeout: SLOW })
   expect(await names(acde, 'downloads')).toContain('auto.webp')
   // the choice is remembered: after a reload the switch is still on
-  await acde.reload('snapotter')
-  const reloaded = acde.window({ app: 'snapotter' })
-  await expect(reloaded.getByLabel('Save results to Downloads automatically')).toBeChecked({ timeout: 20_000 })
+  await app!.reload()
+  await expect(app!.getByLabel('Save results to Downloads automatically')).toBeChecked({ timeout: 20_000 })
 })
 
 test('jobs: remove a job and clear the finished ones', async ({ app, acde }) => {
