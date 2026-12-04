@@ -31,6 +31,8 @@ test('demo: the assistant converts, merges and reports', async ({ acde }) => {
     )
     await call(acde, 'merge_pdfs', { files: [{ root: 'documents', path: 'contract-b.pdf' }, { root: 'documents', path: 'contract-a.pdf' }] }, (o) => `${o.details?.pages ?? '?'} pages → ${o.savedAs}`)
     await call(acde, 'convert_video', { root: 'videos', path: 'holiday.mp4', format: 'webm', quality: 'small' }, (o) => `${o.name}: ${o.outputBytes} bytes, saved as ${o.savedAs}`)
+    await call(acde, 'split_pdf', { root: 'documents', path: 'contract-a.pdf', ranges: '3,1' }, (o) => `${o.details?.pages} of ${o.details?.sourcePages} pages → ${o.savedAs}`)
+    await call(acde, 'video_to_gif', { root: 'videos', path: 'holiday.mp4', start: 2, duration: 3, width: 320 }, (o) => `${o.details?.frames} frames, ${o.outputBytes} bytes → ${o.savedAs}`)
     await call(acde, 'list_jobs', { status: 'done' }, (o) => `${o.jobs.length} finished jobs`)
     await call(acde, 'list_files', { root: 'downloads' }, (o) => o.entries.map((e: any) => e.name).join('\n'))
   })
