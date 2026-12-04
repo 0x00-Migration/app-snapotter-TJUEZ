@@ -1,5 +1,10 @@
-import { locale, t, translate } from './i18n.js'
+import { t, translate } from './i18n.js'
 
 translate()
-const time = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
-document.querySelector('#status').textContent = t('status', { language: navigator.language, time })
+const status = document.querySelector('#status')
+try {
+  const health = await (await fetch('/api/health')).json()
+  status.textContent = health.ok ? t('backendReady') : t('backendDown')
+} catch {
+  status.textContent = t('backendDown')
+}
