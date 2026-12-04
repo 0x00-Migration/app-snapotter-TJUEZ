@@ -13,7 +13,7 @@ import {
 import { MIME, kindOf, outputName, safeName, type FileKind } from './formats'
 
 export type Tool = 'compress-image' | 'merge-pdf' | 'convert-video'
-export type Status = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+export type Status = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'removed'
 
 export interface UploadInfo { id: string; name: string; size: number; received: number; kind: FileKind; complete: boolean }
 
@@ -190,6 +190,7 @@ export class Store {
     if (!job) return false
     if (job.status === 'queued' || job.status === 'running') this.cancel(id)
     this.jobs.delete(id)
+    this.emit({ ...job, status: 'removed' as Status })
     await rm(join(this.dir, 'outputs', id), { recursive: true, force: true })
     for (const uploadId of job.uploadIds) if (!this.inUse(uploadId)) await this.removeUpload(uploadId)
     this.scheduleSave()

@@ -1,0 +1,48 @@
+name: End-to-end tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ACDEV_VERSION: 1.2.3
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install acdev
+        run: |
+          curl -fsSL https://dl.0x00.community/agentcomputer/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+          echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
+      # The runtime links against these, and draws pages on the GPU: a runner has none, so it uses the software Vulkan driver (lavapipe).
+      - name: Install what the runtime needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+            libfontconfig1 libpipewire-0.3-0t64 libunwind8 libdw1t64 liborc-0.4-0t64
+          ldd "$HOME/.acdev/versions/$ACDEV_VERSION/libexec/acdev" | grep "not found" || true
+      - run: acdev doctor || true
+      - run: bun install --frozen-lockfile
+      - run: acdev test --timeout 90000 --workers 1 --retries 1
+      - name: Keep what the failing tests left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results-${{ github.sha }}
+          path: .acde/test-results/
+          include-hidden-files: true
+          retention-days: 7

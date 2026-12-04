@@ -2,21 +2,108 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>SnapOtter</title>
-    <style>
-      :root { color-scheme: light dark }
-      body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
-    </style>
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
-    <h1>SnapOtter</h1>
-    <p data-i18n="intro"></p>
-    <p id="status" role="status"></p>
+    <div class="app">
+      <header class="top">
+        <h1 data-i18n="appName"></h1>
+        <p id="connection" class="status" role="status"></p>
+      </header>
+
+      <div class="body">
+        <main class="work" aria-labelledby="tool-heading">
+          <h2 id="tool-heading" class="sr-only" data-i18n="toolHeading"></h2>
+          <div class="tabs" role="tablist" data-i18n-attr="aria-label:toolHeading">
+            <button id="tab-image" type="button" role="tab" aria-controls="panel-image" data-tool="compress-image" data-i18n="toolImage"></button>
+            <button id="tab-pdf" type="button" role="tab" aria-controls="panel-pdf" data-tool="merge-pdf" data-i18n="toolPdf"></button>
+            <button id="tab-video" type="button" role="tab" aria-controls="panel-video" data-tool="convert-video" data-i18n="toolVideo"></button>
+          </div>
+
+          <section id="panel-image" class="panel" role="tabpanel" aria-labelledby="tab-image" data-tool="compress-image">
+            <p class="lead" data-i18n="imageLead"></p>
+            <div class="grid">
+              <label for="image-format" data-i18n="outputFormat"></label>
+              <select id="image-format">
+                <option value="same" data-i18n="formatSame"></option>
+                <option value="jpeg">JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="avif">AVIF</option>
+                <option value="gif">GIF</option>
+                <option value="tiff">TIFF</option>
+              </select>
+              <label for="image-mode" data-i18n="sizeMode"></label>
+              <select id="image-mode">
+                <option value="quality" data-i18n="modeQuality"></option>
+                <option value="targetSize" data-i18n="modeTarget"></option>
+              </select>
+              <label for="image-quality" id="image-quality-label" data-i18n="quality"></label>
+              <input id="image-quality" type="number" min="1" max="100" step="1" value="80" inputmode="numeric" />
+              <label for="image-target" id="image-target-label" data-i18n="targetSize" hidden></label>
+              <input id="image-target" type="number" min="1" step="1" value="200" inputmode="numeric" hidden />
+              <label for="image-width" data-i18n="maxWidth"></label>
+              <input id="image-width" type="number" min="0" max="20000" step="1" value="" inputmode="numeric" data-i18n-attr="placeholder:keepOriginal" />
+            </div>
+          </section>
+
+          <section id="panel-pdf" class="panel" role="tabpanel" aria-labelledby="tab-pdf" data-tool="merge-pdf" hidden>
+            <p class="lead" data-i18n="pdfLead"></p>
+          </section>
+
+          <section id="panel-video" class="panel" role="tabpanel" aria-labelledby="tab-video" data-tool="convert-video" hidden>
+            <p class="lead" data-i18n="videoLead"></p>
+            <div class="grid">
+              <label for="video-format" data-i18n="outputFormat"></label>
+              <select id="video-format">
+                <option value="mp4">MP4</option>
+                <option value="webm">WebM</option>
+                <option value="mkv">MKV</option>
+                <option value="mov">MOV</option>
+                <option value="avi">AVI</option>
+              </select>
+              <label for="video-quality" data-i18n="videoQuality"></label>
+              <select id="video-quality">
+                <option value="high" data-i18n="qHigh"></option>
+                <option value="balanced" data-i18n="qBalanced" selected></option>
+                <option value="small" data-i18n="qSmall"></option>
+              </select>
+            </div>
+          </section>
+
+          <div id="drop" class="drop" tabindex="-1">
+            <p id="drop-text" data-i18n="dropText"></p>
+            <button id="choose" type="button" class="primary" data-i18n="chooseFiles"></button>
+            <input id="file-input" type="file" multiple class="sr-only" tabindex="-1" aria-hidden="true" />
+          </div>
+
+          <section class="staged" aria-labelledby="staged-heading">
+            <h3 id="staged-heading" data-i18n="stagedHeading"></h3>
+            <p id="staged-empty" class="empty" data-i18n="stagedEmpty"></p>
+            <ol id="staged" class="files"></ol>
+            <div class="row">
+              <button id="start" type="button" class="primary" disabled data-i18n="start"></button>
+              <button id="clear-staged" type="button" disabled data-i18n="clearStaged"></button>
+            </div>
+            <p id="message" class="status" role="status"></p>
+          </section>
+        </main>
+
+        <aside class="jobs" aria-labelledby="jobs-heading">
+          <div class="jobs-head">
+            <h2 id="jobs-heading" data-i18n="jobsHeading"></h2>
+            <button id="clear-finished" type="button" data-i18n="clearFinished"></button>
+          </div>
+          <p id="jobs-summary" class="status" role="status"></p>
+          <p id="jobs-empty" class="empty" data-i18n="jobsEmpty"></p>
+          <ul id="jobs" class="job-list"></ul>
+        </aside>
+      </div>
+    </div>
+    <div id="dialog-root"></div>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

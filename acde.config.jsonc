@@ -17,7 +17,9 @@
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }
   // (desktop, documents, downloads, music, pictures, videos).
-  "capabilities": {},
+  // fs: the results go to Downloads (or wherever the person saves them); the assistant reads source files from
+  // Documents, Pictures and Videos.
+  "capabilities": { "fs": { "roots": ["downloads", "documents", "pictures", "videos"] } },
   // optional: capabilities the app can run without; they are not imported statically but taken with
   // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
@@ -26,5 +28,683 @@
   // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
   // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  // The assistant's actions: generated from src/action-defs.js by `bun scripts/gen-actions.js`; do not edit by hand.
+  // BEGIN GENERATED ACTIONS
+  "actions": [
+    {
+      "name": "get_status",
+      "description": "Reports the state of the app: the open tool, files waiting in the window, how many jobs are queued, running or finished, and whether the conversion service is connected. Takes no arguments.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "staged": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "jobs": {
+            "type": "object"
+          },
+          "connected": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders inside one of the folders the app may read (documents, pictures, videos, downloads). Each entry has its name, whether it is a folder, its size and, for files, a kind: image, pdf, video or other. Use it to find the files to convert.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Folder inside the root; leave out for the top level.",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "root"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "compress_image",
+      "description": "Compresses one picture and optionally converts its format (JPEG, PNG, WebP, AVIF, GIF, TIFF). Takes the picture's root and path plus optional format, quality, targetSizeKb or maxWidth. The job shows in the window with live progress; the action waits until it finishes and, unless saveToDownloads is false, saves the result into Downloads. Returns the sizes before and after.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "same",
+              "jpeg",
+              "png",
+              "webp",
+              "avif",
+              "gif",
+              "tiff"
+            ],
+            "description": "Output format; \"same\" (default) keeps the picture's own format."
+          },
+          "quality": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Quality from 1 to 100 (default 80). Lower is smaller.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "targetSizeKb": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Compress to at most this many kilobytes instead of using quality (JPEG, WebP or AVIF reach it best).",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "maxWidth": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Shrink pictures wider than this many pixels (default: keep the size).",
+            "minimum": 1,
+            "maximum": 20000
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "merge_pdfs",
+      "description": "Merges two or more PDF files into one, in the order given. Takes files, a list of {root, path}. The job shows in the window; the action waits, then saves the merged PDF into Downloads unless saveToDownloads is false. Returns the page count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "enum": [
+                    "documents",
+                    "pictures",
+                    "videos",
+                    "downloads"
+                  ],
+                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "root",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The PDFs to merge, in order."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "convert_video",
+      "description": "Converts one video to another format (mp4, webm, mkv, mov, avi). Takes the video's root and path plus optional format and quality. Long videos take minutes: the window shows live progress and this action reports it while it waits. The result is saved into Downloads unless saveToDownloads is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "pictures",
+              "videos",
+              "downloads"
+            ],
+            "description": "The folder the file is in: documents, pictures, videos or downloads."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "webm",
+              "mkv",
+              "mov",
+              "avi"
+            ],
+            "description": "Output container (default mp4)."
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "high",
+              "balanced",
+              "small"
+            ],
+            "description": "High keeps more detail, small gives the smallest file (default balanced)."
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "convert_batch",
+      "description": "Runs the same conversion on many files at once as one batch: tool \"compress-image\" or \"convert-video\", the files as a list of {root, path}, and the settings for that tool (format, quality, targetSizeKb, maxWidth for images; format, quality for videos). The batch shows in the window with an overall progress bar and one bar per file. The action waits until every file has finished and returns one entry per file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "compress-image",
+              "convert-video"
+            ],
+            "description": "Which conversion to run."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "enum": [
+                    "documents",
+                    "pictures",
+                    "videos",
+                    "downloads"
+                  ],
+                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Path of the file inside that folder, for example \"holiday/beach.png\". Use list_files to see what exists.",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "root",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The files to convert."
+          },
+          "format": {
+            "type": "string",
+            "description": "Output format. Images: same (default), jpeg, png, webp, avif, gif, tiff. Videos: mp4 (default), webm, mkv, mov, avi."
+          },
+          "quality": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Images: a number from 1 to 100 (default 80). Videos: high, balanced (default) or small."
+          },
+          "targetSizeKb": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Compress to at most this many kilobytes instead of using quality (JPEG, WebP or AVIF reach it best).",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "maxWidth": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Shrink pictures wider than this many pixels (default: keep the size).",
+            "minimum": 1,
+            "maximum": 20000
+          },
+          "saveToDownloads": {
+            "type": "boolean",
+            "description": "Save the result into the Downloads folder when it is ready (default true)."
+          }
+        },
+        "required": [
+          "tool",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "batch": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "File name of the result."
+                },
+                "inputBytes": {
+                  "type": "number"
+                },
+                "outputBytes": {
+                  "type": "number"
+                },
+                "savedAs": {
+                  "type": "string",
+                  "description": "File name written into Downloads, when saved."
+                },
+                "details": {
+                  "type": "object"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "longRunning": true
+    },
+    {
+      "name": "list_jobs",
+      "description": "Lists the jobs in the window, newest first: id, tool, file name, status (queued, running, done, failed, cancelled), progress in percent and the result name. The optional status keeps only jobs in that state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Only jobs in this state."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "get_job",
+      "description": "Returns one job in full: status, progress, error text, and for a finished job the result details (sizes, dimensions, pages).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Id of the job, as returned by the conversion actions or list_jobs."
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name of the result."
+          },
+          "inputBytes": {
+            "type": "number"
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "savedAs": {
+            "type": "string",
+            "description": "File name written into Downloads, when saved."
+          },
+          "details": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "save_result",
+      "description": "Saves the result of a finished job into the Downloads folder (a name that is taken gets \"(2)\"). Returns the file name written.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Id of the job, as returned by the conversion actions or list_jobs."
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "savedAs": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "cancel_job",
+      "description": "Stops a job that is waiting or running. Takes jobId. A finished job is left alone.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Id of the job, as returned by the conversion actions or list_jobs."
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "remove_job",
+      "description": "Removes a finished, failed or cancelled job from the list and deletes its result file inside the app (files already saved to Downloads stay). Takes jobId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Id of the job, as returned by the conversion actions or list_jobs."
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "destructive": true
+      }
+    },
+    {
+      "name": "clear_finished",
+      "description": "Removes every finished, failed or cancelled job from the list and deletes their result files inside the app. Files saved to Downloads stay.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "number"
+          }
+        }
+      },
+      "annotations": {
+        "destructive": true
+      }
+    }
+  ]
+  // END GENERATED ACTIONS
 }
