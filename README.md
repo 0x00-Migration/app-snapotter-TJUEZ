@@ -6,7 +6,7 @@ A port of [SnapOtter](https://github.com/snapotter-hq/SnapOtter), the open-sourc
 
 It is a lean rewrite, not a copy of the upstream code base. Upstream needs Postgres, Redis and a worker fleet (about 95k lines of API and 118k lines of web code); a Dopame app lives in one 1 GiB memory scope, so this port keeps the tools and their settings and replaces the infrastructure with a small Bun backend (an in-process queue, one JSON state file, server-sent events).
 
-![Batch of pictures with an overall bar](docs/batch-images.png)
+![Batch of pictures with an overall bar](docs/demo-images.gif)
 
 ## Core features and how to check them
 
@@ -19,9 +19,6 @@ Open the app. The left column has the tools, the right column the jobs. A green 
 | 3 | **Convert a video to another format** | Tool *Convert video* → choose a video → *Output format* (MP4, MOV, WebM, AVI, MKV) and *Quality* (High, Balanced, Small) → *Start*. The bar follows ffmpeg's real progress and shows the time left. |
 | 4 | **Live progress of batch jobs** | Choose several files at once and *Start*. They run as one batch: an overall bar for the batch plus one bar and one status per file; a failing file does not stop the others. Filter the list with *Show* (All jobs, Waiting and working, Done, Failed or cancelled). |
 
-![Merging two PDFs in a chosen order](docs/merge-pdf-order.png)
-![Merged PDF, done](docs/merge-pdf-done.png)
-![Video conversion with live progress](docs/batch-video-progress.png)
 
 Details that matter in use:
 
@@ -31,7 +28,7 @@ Details that matter in use:
 
 ## Recordings
 
-Recorded in the real runtime (Dopame OS session on Linux x86_64) by the scripts in `demo/` (`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`; they are not part of CI).
+Recorded in the real runtime, with the picture in `demo/assets/chibi.png` (Dopame OS session on Linux x86_64) by the scripts in `demo/` (`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`; they are not part of CI).
 
 | Pictures, one batch | Merge two PDFs | Video with live progress |
 |---|---|---|

@@ -6,7 +6,7 @@
 
 这是一次精简重写，不是搬运上游代码。上游需要 Postgres、Redis 和一组 worker（API 约 9.5 万行、前端约 11.8 万行）；而 Dopame 应用只有 1 GiB 内存的一个作用域，所以本移植保留工具和设置，把基础设施换成一个小型 Bun 后端（进程内队列、一个 JSON 状态文件、服务端推送事件 SSE）。
 
-![一批图片及总进度条](docs/batch-images.png)
+![一批图片及总进度条](docs/demo-images.gif)
 
 ## 核心功能与验证方法
 
@@ -19,9 +19,6 @@
 | 3 | **把视频转成另一种格式** | 工具“转换视频” → 选一个视频 → “输出格式”（MP4、MOV、WebM、AVI、MKV）和“质量”（高、均衡、小） → “开始”。进度条跟随 ffmpeg 的真实进度，并显示剩余时间。 |
 | 4 | **批量任务实时进度** | 一次选多个文件再“开始”。它们作为一个批次运行：批次有总进度条，每个文件各有一条进度条和状态；某个文件失败不影响其他文件。可用“显示”筛选列表（全部任务、等待和处理中、已完成、失败或已取消）。 |
 
-![按选定顺序合并两个 PDF](docs/merge-pdf-order.png)
-![PDF 合并完成](docs/merge-pdf-done.png)
-![视频转换的实时进度](docs/batch-video-progress.png)
 
 使用中值得知道的细节：
 
@@ -31,7 +28,7 @@
 
 ## 录屏
 
-在真实运行时（Linux x86_64 的 Dopame OS 会话）里录制，脚本在 `demo/`（`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`，不属于 CI）。
+用 `demo/assets/chibi.png` 这张图，在真实运行时（Linux x86_64 的 Dopame OS 会话）里录制，脚本在 `demo/`（`acdev test demo/ui.e2e.ts demo/agent.e2e.ts`，不属于 CI）。
 
 | 图片，一个批次 | 合并两个 PDF | 视频与实时进度 |
 |---|---|---|
