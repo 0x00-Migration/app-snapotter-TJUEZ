@@ -8,7 +8,7 @@
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
 ![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
-![acdev](https://img.shields.io/badge/acdev-1.2.3-5f6b7a)
+![acdev](https://img.shields.io/badge/acdev-1.2.3--ces.2-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
 
 [English](README.md) · [自评分](#-自评分) · [功能与验证](#-功能与验证方法) · [录屏](#-录屏) · [总管](#-总管助手) · [设计](#-设计与实测事实) · [已知问题](#-已知问题与和上游的不同)
@@ -246,6 +246,8 @@ demo/                   录制上面 GIF 的脚本
 ---
 
 ## 🛠 开发
+
+请用 acdev `1.2.3-ces.2`，也就是 Star Hunter 指南指定的版本（`curl -fsSL https://dl.0x00.community/ces/acdev/ces-2/install.sh | sh -s -- --version 1.2.3-ces.2`）。下面所有测试在这个版本下都通过。
 
 ```sh
 bun install

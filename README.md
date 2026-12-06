@@ -8,7 +8,7 @@
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
 ![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
-![acdev](https://img.shields.io/badge/acdev-1.2.3-5f6b7a)
+![acdev](https://img.shields.io/badge/acdev-1.2.3--ces.2-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
 
 [中文说明](README.zh-CN.md) · [Self-assessment](#-self-assessment) · [Features](#-features-and-how-to-check-them) · [Recordings](#-recordings) · [Assistant](#-assistant-总管) · [Design](#-how-it-is-built) · [Known issues](#-known-issues-and-differences-from-upstream)
@@ -246,6 +246,8 @@ demo/                   scripts that record the GIFs above
 ---
 
 ## 🛠 Develop
+
+Use acdev `1.2.3-ces.2`, the version the Star Hunter guide names (`curl -fsSL https://dl.0x00.community/ces/acdev/ces-2/install.sh | sh -s -- --version 1.2.3-ces.2`). All tests below pass with it.
 
 ```sh
 bun install
