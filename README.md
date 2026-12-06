@@ -6,7 +6,7 @@
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
-![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Tests](https://img.shields.io/badge/tests-108%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
 ![acdev](https://img.shields.io/badge/acdev-1.2.3--ces.2-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
@@ -227,10 +227,30 @@ demo/                   scripts that record the GIFs above
 
 | What | Result |
 |---|---|
-| `bun test` | 77 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
+| `bun test` | 108 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
 | `acdev test e2e` | 38 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
 | Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
+
+---
+
+## 🔍 Independent review
+
+Four reviewers each worked on a read-only copy of the code with a checklist taken from open review skills: [zrack/security-audit-skill](https://github.com/zrack/security-audit-skill) (evidence first, a severity and a confidence for every finding, say what was not covered), [tmthang86/testing-skills](https://github.com/tmthang86/testing-skills) ("false greens": tests that pass while proving nothing) and [saizul/testing-qa-skills](https://github.com/saizul/testing-qa-skills) (coverage gaps, mutation checks). Two looked for security and robustness problems, two for weak tests. Every finding was read in the code before it was fixed; none was taken on trust. (The skills themselves were not installed; only their method was used.)
+
+| Found | Fixed |
+|---|---|
+| A file name longer than 120 characters lost its `.png` and was then refused as "not an image" | Names are shortened in the middle, the extension stays, and the name stays under 200 bytes (Chinese and emoji take up to 4 each) |
+| A `state.json` that could not be read was replaced by an empty history at the next save | The file is kept as `state.damaged-*.json` and a line says so in the log |
+| A huge picture (the limit was 400 megapixels) could use more than the 1 GiB | The limit is 100 megapixels, with a clear message |
+| Repeated page ranges in *Split PDF* could ask for tens of thousands of pages | At most 5,000 pages |
+| An upload could announce any size, a piece far ahead made it look complete, `offset=abc` broke it | At most 8 GB, whole-number offsets, *complete* only when every byte is written; a body that says it is too big is refused before it is read |
+| An unexpected error showed the folder path in its message | A general message; the detail stays in the log |
+| Result folders left by a crash stayed for ever | Swept at start; results are sent with `nosniff` |
+
+**The tests were checked by breaking the code.** 26 deliberate bugs (a wrong comparison, an ignored setting, a reversed merge, a missing clean-up ...) were put in one at a time: the old tests noticed **4** (one of the others turned out to be harmless). After adding 31 tests (108 in all, 7 of them video tests that run only on Linux), the 21 bugs tried again, most of them ones the old tests had missed, are all noticed.
+
+**Seen and not changed:** cancelling a picture or PDF job lets it finish its step (it is then marked cancelled, but keeps its slot until it ends); there is no *Origin* check on the local API (whether another web page can reach the backend depends on the runtime, which this review could not see); a hostile video is not limited by size or by what ffmpeg may open, and the bundled ffmpeg is 6.0; two automatic saves at the same moment could choose the same file name; acdev is installed in CI with a pinned version but without a checksum. The review did not run on a real Dopame OS guest and did not read the runtime itself.
 
 ---
 

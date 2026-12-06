@@ -1,6 +1,6 @@
 // The page: tools, staged files, the live job list. main.js boots it and registers the assistant's actions.
 import { fs } from 'acde:fs'
-import { cancelOrRemove, createBatch, createJob, resultUrl, retryJob, subscribe, uploadFile, uploadSource } from './api.js'
+import { cancelOrRemove, createBatch, createJob, peekJobs, resultUrl, retryJob, subscribe, uploadFile, uploadSource } from './api.js'
 import { element, openDialog, showPanel } from './dialogs.js'
 import { batchEtaSeconds, etaSeconds, roughDuration } from './eta.js'
 import { t, translate } from './i18n.js'
@@ -795,17 +795,43 @@ export function boot() {
       scheduleDraw()
       for (const watcher of watchers) watcher()
     },
-    onJob(job) {
-      if (job.status === 'removed') jobs.delete(job.id)
-      else jobs.set(job.id, job)
-      scheduleDraw()
-      void maybeAutoSave(job)
-      for (const watcher of watchers) watcher(job)
-    },
+    onJob: applyJob,
     onState(state) {
       connection = state
       showConnection()
     },
   })
+  keepUpWhileBusy()
   draw()
+}
+
+function applyJob(job) {
+  if (job.status === 'removed') jobs.delete(job.id)
+  else jobs.set(job.id, job)
+  scheduleDraw()
+  void maybeAutoSave(job)
+  for (const watcher of watchers) watcher(job)
+}
+
+// The live stream can stall without closing (the runtime sometimes does not deliver what was sent). While a job is
+// waiting or running, the list is also asked for every 2 seconds, so the window never stays behind for long.
+function keepUpWhileBusy() {
+  let asking = false
+  setInterval(async () => {
+    if (asking || ![...jobs.values()].some((job) => !FINISHED.includes(job.status))) return
+    asking = true
+    try {
+      const list = await peekJobs()
+      for (const job of list) {
+        const known = jobs.get(job.id)
+        if (!known || known.status !== job.status || known.progress !== job.progress || known.finishedAt !== job.finishedAt) applyJob(job)
+      }
+      const listed = new Set(list.map((job) => job.id))
+      for (const job of [...jobs.values()]) if (!listed.has(job.id)) applyJob({ ...job, status: 'removed' })
+    } catch {
+      // no answer this time; the stream or the next look catches up
+    } finally {
+      asking = false
+    }
+  }, 2000)
 }

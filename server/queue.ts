@@ -4,7 +4,7 @@
 //   state.json            the job list, so the history survives a restart
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
-import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   type AudioSettings, type GifSettings, type ImageSettings, type ImagesToPdfSettings, type NumberSettings, type SplitSettings, type TrimSettings, type VideoSettings,
@@ -69,13 +69,33 @@ export class Store {
         }
         this.jobs.set(job.id, job)
       }
-    } catch {
-      // first start, or an unreadable file: start with an empty history
+    } catch (error) {
+      // First start: nothing to read. A file that is there but cannot be read is kept under another name, so the next save does not replace it.
+      if (existsSync(join(this.dir, 'state.json'))) {
+        try {
+          await copyFile(join(this.dir, 'state.json'), join(this.dir, `state.damaged-${Date.now()}.json`))
+          console.error(`snapotter: state.json could not be read (${(error as Error).message}); a copy is kept as state.damaged-*.json`)
+        } catch {
+          console.error('snapotter: state.json could not be read and could not be copied', error)
+        }
+      }
     }
+    await this.sweepOutputs()
     await this.sweepUploads()
     // previews are made in a temporary folder; one left by a crash is rubbish
     try {
       for (const entry of await readdir(this.dir)) if (entry.startsWith('preview-')) await rm(join(this.dir, entry), { recursive: true, force: true })
+    } catch {
+      // nothing to clean
+    }
+  }
+
+  /** A result folder is only worth keeping while a finished job points at it (a crash can leave half-written ones). */
+  private async sweepOutputs(): Promise<void> {
+    try {
+      for (const entry of await readdir(join(this.dir, 'outputs'))) {
+        if (this.jobs.get(entry)?.status !== 'done') await rm(join(this.dir, 'outputs', entry), { recursive: true, force: true })
+      }
     } catch {
       // nothing to clean
     }
@@ -141,20 +161,36 @@ export class Store {
   async writeChunk(id: string, offset: number, bytes: Uint8Array): Promise<UploadInfo> {
     const info = this.uploads.get(id)
     if (!info) throw new JobError('Unknown upload', 'not_found')
-    if (offset < 0 || offset + bytes.length > info.size) throw new JobError('Chunk is outside the announced file size', 'bad_chunk')
+    if (!Number.isInteger(offset) || offset < 0 || offset + bytes.length > info.size) throw new JobError('Chunk is outside the announced file size', 'bad_chunk')
     const fd = openSync(this.uploadPath(id)!, 'r+')
     try {
       writeSync(fd, bytes, 0, bytes.length, offset)
     } finally {
       closeSync(fd)
     }
-    info.received = Math.max(info.received, offset + bytes.length)
+    // `received` counts bytes actually written: a piece far ahead does not make the file look complete
+    info.received = this.cover(id, offset, offset + bytes.length)
     info.complete = info.received >= info.size
     return info
   }
 
+  private covered = new Map<string, [number, number][]>()
+
+  /** Add [start, end) to the written ranges of an upload and return how many bytes are covered in all. */
+  private cover(id: string, start: number, end: number): number {
+    const merged: [number, number][] = []
+    for (const [a, b] of [...(this.covered.get(id) ?? []), [start, end] as [number, number]].sort((x, y) => x[0] - y[0])) {
+      const last = merged[merged.length - 1]
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b)
+      else merged.push([a, b])
+    }
+    this.covered.set(id, merged)
+    return merged.reduce((sum, [a, b]) => sum + (b - a), 0)
+  }
+
   async removeUpload(id: string): Promise<void> {
     this.uploads.delete(id)
+    this.covered.delete(id)
     await rm(join(this.dir, 'uploads', id), { recursive: true, force: true })
   }
 

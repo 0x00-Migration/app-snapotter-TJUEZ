@@ -9,9 +9,9 @@ const TRY_MS = 30_000
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
-async function tryFetch(path, init, read) {
+async function tryFetch(path, init, read, ms = TRY_MS) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TRY_MS)
+  const timer = setTimeout(() => controller.abort(), ms)
   try {
     const response = await fetch(path, { ...init, signal: controller.signal })
     return await read(response)
@@ -79,6 +79,9 @@ export const uploadFile = (file, onProgress) =>
 export const createJob = (tool, uploadIds, settings, batch) => request('POST', '/api/jobs', { tool, uploadIds, settings, batch, requestId: newId() })
 export const createBatch = (tool, uploadIds, settings, batch) => request('POST', '/api/batches', { tool, uploadIds, settings, batch, requestId: newId() })
 export const listJobs = () => request('GET', '/api/jobs').then((data) => data.jobs)
+
+/** One quick look at the job list, no repeats: the caller asks again in a moment anyway. */
+export const peekJobs = () => tryFetch('/api/jobs', {}, async (response) => (await response.json()).jobs, 5000)
 export const getJob = (id) => request('GET', `/api/jobs/${id}`)
 export const retryJob = (id) => request('POST', `/api/jobs/${id}/retry`, { requestId: newId() })
 export const cancelOrRemove = (id) => request('DELETE', `/api/jobs/${id}`)

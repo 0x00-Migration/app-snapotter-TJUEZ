@@ -23,13 +23,16 @@ import { TOOLS, type Tool } from './tools'
 
 const MAX_CHUNK = 16 * 1024 * 1024
 const MAX_PREVIEW = 32 * 1024 * 1024
+const MAX_UPLOAD = 8 * 1024 * 1024 * 1024
+const clipBatch = (value: string) => value.slice(0, 80)
 
 export function createApp(store: Store) {
   const json = (body: unknown, status = 200) => Response.json(body, { status })
   const fail = (error: unknown) => {
     if (error instanceof JobError) return json({ error: error.message, code: error.code }, error.code === 'not_found' ? 404 : 400)
     console.error(error)
-    return json({ error: error instanceof Error ? error.message : String(error), code: 'failed' }, 500)
+    // the detail (it can hold file paths) stays in the log
+    return json({ error: 'Something went wrong inside the app. Try again; if it keeps happening, restart the app.', code: 'failed' }, 500)
   }
   const publicUpload = ({ id, name, size, received, kind, complete }: ReturnType<Store['createUpload']>) => ({ id, name, size, received, kind, complete })
 
@@ -102,6 +105,7 @@ export function createApp(store: Store) {
   /** Compress the posted picture with the settings in the query and return it, so the page can show it beside the original. */
   async function preview(request: Request, url: URL): Promise<Response> {
     const settings = imageSettings(Object.fromEntries(url.searchParams))
+    if (Number(request.headers.get('content-length')) > MAX_PREVIEW) throw new JobError('This picture is too large to preview (limit 32 MB); the conversion itself has no such limit.', 'too_large')
     const bytes = new Uint8Array(await request.arrayBuffer())
     if (bytes.length === 0) throw new JobError('Send the picture as the request body.', 'bad_input')
     if (bytes.length > MAX_PREVIEW) throw new JobError('This picture is too large to preview (limit 32 MB); the conversion itself has no such limit.', 'too_large')
@@ -146,6 +150,7 @@ export function createApp(store: Store) {
         const input = await body(request)
         const size = Number(input.size)
         if (typeof input.name !== 'string' || !Number.isInteger(size) || size < 0) throw new JobError('name and size are required', 'bad_input')
+        if (size > MAX_UPLOAD) throw new JobError('This file is larger than the 8 GB the app takes.', 'too_large')
         return json(publicUpload(store.createUpload(input.name, size)))
       }
       let match = /^\/api\/uploads\/([\w-]+)$/.exec(path)
@@ -154,6 +159,8 @@ export function createApp(store: Store) {
         if (method === 'GET') return info ? json(publicUpload(info)) : json({ error: 'unknown upload', code: 'not_found' }, 404)
         if (method === 'PUT') {
           const offset = Number(url.searchParams.get('offset') ?? 0)
+          if (!Number.isInteger(offset)) throw new JobError('offset must be a whole number', 'bad_chunk')
+          if (Number(request.headers.get('content-length')) > MAX_CHUNK) throw new JobError('chunk too large', 'bad_chunk')
           const bytes = new Uint8Array(await request.arrayBuffer())
           if (bytes.length > MAX_CHUNK) throw new JobError('chunk too large', 'bad_chunk')
           return json(publicUpload(await store.writeChunk(match[1], offset, bytes)))
@@ -167,13 +174,13 @@ export function createApp(store: Store) {
       if (path === '/api/jobs' && method === 'POST') {
         const input = await body(request)
         const ids = Array.isArray(input.uploadIds) ? input.uploadIds.map(String) : typeof input.uploadId === 'string' ? [input.uploadId] : []
-        return json(once(input, () => addJob(input.tool, ids, input.settings, typeof input.batch === 'string' ? input.batch : null)), 201)
+        return json(once(input, () => addJob(input.tool, ids, input.settings, typeof input.batch === 'string' ? clipBatch(input.batch) : null)), 201)
       }
       if (path === '/api/batches' && method === 'POST') {
         const input = await body(request)
         const ids = Array.isArray(input.uploadIds) ? input.uploadIds.map(String) : []
         if (ids.length === 0) throw new JobError('uploadIds is required', 'bad_input')
-        const batch = typeof input.batch === 'string' && input.batch ? input.batch : `batch-${Date.now().toString(36)}`
+        const batch = typeof input.batch === 'string' && input.batch ? clipBatch(input.batch) : `batch-${Date.now().toString(36)}`
         return json(once(input, () => ({ batch, jobs: ids.map((id) => addJob(input.tool, [id], input.settings, batch)) })), 201)
       }
       if (path === '/api/jobs' && method === 'GET') {
@@ -210,7 +217,7 @@ export function createApp(store: Store) {
           }
           const name = encodeURIComponent(job.result!.name)
           return new Response(handle, {
-            headers: { 'content-type': job.result!.mime, 'content-length': String(handle.size), 'content-disposition': `attachment; filename*=UTF-8''${name}` },
+            headers: { 'content-type': job.result!.mime, 'content-length': String(handle.size), 'content-disposition': `attachment; filename*=UTF-8''${name}`, 'x-content-type-options': 'nosniff' },
           })
         }
       }

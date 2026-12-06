@@ -62,7 +62,14 @@ export function extFor(format: string): string {
 export function safeName(name: string, fallback = 'file'): string {
   const base = name.split(/[\\/]/).pop() ?? ''
   const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^\.+/, '').trim()
-  return cleaned.slice(0, 120) || fallback
+  if (!cleaned) return fallback
+  // A long name is shortened in the middle of the name, never at the end: the extension is how the kind of file is known.
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && cleaned.length - dot <= 12 ? cleaned.slice(dot) : ''
+  let stem = [...(ext ? cleaned.slice(0, dot) : cleaned)].slice(0, Math.max(1, 120 - ext.length))
+  // file systems count bytes (255 on Linux), and a name in Chinese or with emoji takes up to 4 per character
+  while (stem.length > 1 && Buffer.byteLength(stem.join('') + ext) > 200) stem.pop()
+  return stem.join('') + ext
 }
 
 /** `photo.png` + `webp` -> `photo.webp`; when `taken` already holds the name, `photo (2).webp`. */
@@ -180,6 +187,8 @@ export function audioArgs(format: AudioFormat, quality: VideoQuality): string[] 
  * "1-3, 5, 8-" -> zero-based page indices in the order written (duplicates kept: "1,1" copies page 1 twice).
  * An open end ("8-") runs to the last page. Throws an Error with a sentence a person can act on.
  */
+export const MAX_SELECTED_PAGES = 5000
+
 export function parsePageRanges(text: string, pageCount: number): number[] {
   const result: number[] = []
   const pieces = text.split(/[,;\s]+/).filter(Boolean)
@@ -192,6 +201,7 @@ export function parsePageRanges(text: string, pageCount: number): number[] {
     if (from < 1 || to < 1) throw new Error('Pages are counted from 1.')
     if (from > pageCount || to > pageCount) throw new Error(`The PDF has ${pageCount} page${pageCount === 1 ? '' : 's'}; ${Math.max(from, to)} is past the end.`)
     if (to < from) throw new Error(`"${piece}" runs backwards; write it as ${to}-${from}.`)
+    if (result.length + (to - from + 1) > MAX_SELECTED_PAGES) throw new Error(`That would write more than ${MAX_SELECTED_PAGES} pages; shorten the list.`)
     for (let page = from; page <= to; page++) result.push(page - 1)
   }
   return result

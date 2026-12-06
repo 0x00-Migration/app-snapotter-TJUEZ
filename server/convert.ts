@@ -50,6 +50,17 @@ function encoder(image: sharp.Sharp, format: string, quality: number): sharp.Sha
   }
 }
 
+// The app shares 1 GiB with its page: a picture is decoded in memory, so 100 megapixels (10000 x 10000) is the most it takes.
+const MAX_PIXELS = 100_000_000
+sharp.cache(false)
+
+/** The sentence for a picture sharp would not open: too big for the memory, or not a picture at all. */
+function unreadable(name: string, error: unknown): string {
+  const message = (error as Error).message
+  if (/pixel limit/i.test(message)) return `${name} has more than ${MAX_PIXELS / 1_000_000} megapixels, which is more than the app can open in its memory.`
+  return `${name} is not an image this app can read (${message}).`
+}
+
 const LOSSY = new Set(['jpeg', 'webp', 'avif'])
 
 /** Compress an image and, when `format` is not "same", convert it. Animated GIF and WebP stay animated. */
@@ -57,16 +68,16 @@ export async function compressImage(inPath: string, outPath: string, settings: I
   const inputBytes = (await stat(inPath)).size
   let meta: sharp.Metadata
   try {
-    meta = await sharp(inPath, { animated: true, limitInputPixels: 400_000_000 }).metadata()
+    meta = await sharp(inPath, { animated: true, limitInputPixels: MAX_PIXELS }).metadata()
   } catch (error) {
-    throw new JobError(`This file is not an image this app can read (${(error as Error).message}).`, 'bad_input')
+    throw new JobError(unreadable('This file', error), 'bad_input')
   }
   const sourceFormat = meta.format === 'jpg' ? 'jpeg' : (meta.format ?? 'jpeg')
   let format: string = settings.format === 'same' ? sourceFormat : settings.format
   if (format === 'heif') format = 'avif'
   const animated = (meta.pages ?? 1) > 1 && (format === 'gif' || format === 'webp')
   const open = () => {
-    let image = sharp(inPath, { animated, limitInputPixels: 400_000_000 }).rotate()
+    let image = sharp(inPath, { animated, limitInputPixels: MAX_PIXELS }).rotate()
     if (settings.maxWidth && meta.width && meta.width > settings.maxWidth) image = image.resize({ width: settings.maxWidth })
     // a flat colour behind transparency when the target cannot hold it
     if (format === 'jpeg') image = image.flatten({ background: '#ffffff' })
@@ -227,7 +238,7 @@ export async function imagesToPdf(inputs: { path: string; name: string }[], outP
     let width: number
     let height: number
     try {
-      const { data, info } = await sharp(input.path, { limitInputPixels: 400_000_000 })
+      const { data, info } = await sharp(input.path, { limitInputPixels: MAX_PIXELS })
         .rotate()
         .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
         .flatten({ background: '#ffffff' })
@@ -237,7 +248,7 @@ export async function imagesToPdf(inputs: { path: string; name: string }[], outP
       width = info.width
       height = info.height
     } catch (error) {
-      throw new JobError(`${input.name} is not an image this app can read (${(error as Error).message}).`, 'bad_input')
+      throw new JobError(unreadable(input.name, error), 'bad_input')
     }
     const picture = await doc.embedJpg(bytes)
     if (settings.pageSize === 'fit') {

@@ -6,7 +6,7 @@
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
-![Tests](https://img.shields.io/badge/tests-77%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Tests](https://img.shields.io/badge/tests-108%20unit%20%2B%2038%20end--to--end-1b7f3b)
 ![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
 ![acdev](https://img.shields.io/badge/acdev-1.2.3--ces.2-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
@@ -227,10 +227,30 @@ demo/                   录制上面 GIF 的脚本
 
 | 内容 | 结果 |
 |---|---|
-| `bun test` | 77 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
+| `bun test` | 108 个单元和 API 测试：格式与 ffmpeg 参数、时间和页码范围解析、设置、用真实图片、PDF、视频走完整 HTTP API、预览、数据文件夹的选择、剩余时间、动作列表。其中 7 个视频测试只在 Linux x86_64 上运行，因为内置的 ffmpeg 在那里才能跑。 |
 | `acdev test e2e` | 38 个端到端测试，在全新的空会话里驱动真实窗口：每个工具、拖放和选择器、PDF 排序、批次和失败文件、自动保存、筛选、重试、移除/清空、预览和滑块、窄窗口和深色模式、真实转换及进度、取消、每个总管动作、各种错误情形。连续三轮无失败。 |
 | CI | 每次推送运行 `Check and build`（单元测试、`acdev check --platform linux`、`acdev build`）和 `End-to-end tests`。 |
 | Dopame OS 虚拟机 | 把包推进全新虚拟机；两轮共 24 次动作调用全部成功；真实总管（MiniMax-M4）做了四个大白话任务，10 次调用全部 ok；关闭再打开后任务和设置都在；1080p 转换峰值 569 MiB；虚拟机日志里没有这个应用的错误。 |
+
+---
+
+## 🔍 独立审查
+
+四位审查员各自在代码的只读副本上工作，检查清单取自开源的审查 skill：[zrack/security-audit-skill](https://github.com/zrack/security-audit-skill)（先有证据，每条问题标严重度和把握，写明哪些没查）、[tmthang86/testing-skills](https://github.com/tmthang86/testing-skills)（“假绿”：测试通过了但什么也没证明）和 [saizul/testing-qa-skills](https://github.com/saizul/testing-qa-skills)（覆盖缺口、故意改坏代码的变异检查）。两位查安全和稳健性，两位查测试是否太弱。每一条问题都先在代码里读到再修，没有一条是照单全收的。（这些 skill 本身没有安装，只借用了它们的方法。）
+
+| 发现 | 修复 |
+|---|---|
+| 超过 120 个字符的文件名会丢掉 `.png`，随后被当成“不是图片”拒绝 | 名字从中间缩短，扩展名保留，总长保持在 200 字节以内（中文和 emoji 每个最多 4 字节） |
+| 读不出来的 `state.json` 会在下次保存时被空历史覆盖 | 原文件保留为 `state.damaged-*.json`，日志里有一行说明 |
+| 超大图片（原来的上限是 4 亿像素）可能用掉超过 1 GiB | 上限改为 1 亿像素，并给出清楚的提示 |
+| *拆分 PDF* 里重复的页码范围可以要求几万页 | 最多 5000 页 |
+| 上传可以声明任意大小；远处的一块数据会让文件看起来已完整；`offset=abc` 会弄坏上传 | 最多 8 GB；偏移必须是整数；只有每个字节都写入才算*完整*；声明过大的请求体在读取前就被拒绝 |
+| 意外错误的提示里带着文件夹路径 | 改成通用提示，细节只留在日志里 |
+| 崩溃后留下的结果文件夹会一直留着 | 启动时清理；结果文件带 `nosniff` 发出 |
+
+**测试是用“改坏代码”的办法检查的。** 一次一个地放进 26 个故意的错误（比较写反、设置被忽略、合并顺序反了、漏了清理……）：旧测试只发现了 **4** 个（其余里有一个其实无害）。补上 31 个测试后（共 108 个，其中 7 个视频测试只在 Linux 上运行），再试其中 21 个（大多是旧测试漏掉的），全部被发现。
+
+**看到了但没有改：** 取消图片或 PDF 任务时，它会把当前这一步做完（之后标成已取消，但在结束前一直占着名额）；本地 API 没有检查 *Origin*（别的网页能不能访问到后端取决于运行时，这次审查看不到）；对恶意视频没有大小限制，也没有限制 ffmpeg 能打开什么，而且内置的 ffmpeg 是 6.0；同一时刻的两次自动保存可能选中同一个文件名；CI 里安装 acdev 时固定了版本但没有校验和。这次审查没有在真实的 Dopame OS 虚拟机里跑，也没有读运行时本身。
 
 ---
 
