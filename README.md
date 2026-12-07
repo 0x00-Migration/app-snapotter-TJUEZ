@@ -1,17 +1,15 @@
 <div align="center">
 
-# 🦦 SnapOtter for Dopame OS
+# SnapOtter for Dopame OS
 
 **Compress and convert pictures · merge, split and number PDFs · convert, trim and GIF videos · all on your own computer, with live progress for every job.**
+
+[Self-assessment](#self-assessment) • [Features](#features-and-how-to-check-them) • [Assistant](#assistant-总管) • [Design](#how-it-is-built) • [Verification](#verification) • [Known issues](#known-issues-and-differences-from-upstream) • [中文](README.zh-CN.md)
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
 ![Tests](https://img.shields.io/badge/tests-108%20unit%20%2B%2038%20end--to--end-1b7f3b)
-![Platform](https://img.shields.io/badge/Dopame%20OS-Linux%20x86__64-0b7a75)
-![acdev](https://img.shields.io/badge/acdev-1.2.3--ces.2-5f6b7a)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
-
-[中文说明](README.zh-CN.md) · [Self-assessment](#-self-assessment) · [Features](#-features-and-how-to-check-them) · [Recordings](#-recordings) · [Assistant](#-assistant-总管) · [Design](#-how-it-is-built) · [Known issues](#-known-issues-and-differences-from-upstream)
 
 <img src="docs/demo-images.gif" alt="A batch of four pictures converted to WebP, with an overall progress bar" width="860">
 
@@ -19,42 +17,40 @@
 
 A port of [SnapOtter](https://github.com/snapotter-hq/SnapOtter), the open-source file toolkit, to Dopame OS. It is a **lean rewrite, not a copy**: upstream needs Postgres, Redis and a worker fleet (about 95k lines of API and 118k lines of web code); a Dopame app lives in one 1 GiB memory scope, so this port keeps the tools and their settings and replaces the infrastructure with a small Bun backend (an in-process queue, one JSON state file, server-sent events).
 
----
+**Platform:** Dopame OS, Linux x86_64 · **Built and tested with:** acdev `1.2.3-ces.2` · **Licence:** AGPL-3.0
 
-## 🏁 Self-assessment
+## Self-assessment
 
-Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/events/star-hunter/). **✅** = checked, with the evidence in the last column. The two assistant items rest on a real run of Dopame's assistant (MiniMax-M4) in the guest: [see the run](#a-real-run-with-the-assistant).
+Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/events/star-hunter/). **Met** means checked, with the evidence in the last column. The two assistant items rest on a real run of Dopame's assistant (MiniMax-M4) in the guest: [see the run](#a-real-run-with-the-assistant).
 
-**1 · Migration succeeds (all three needed)**
+### 1. Migration succeeds (all three needed)
 
-| Condition | | Evidence |
+| Condition | Status | Evidence |
 |---|:-:|---|
-| Fully packaged | ✅ | Front end, Bun backend, `sharp`, `pdf-lib` and a static `ffmpeg` (`bin/ffmpeg`) are all in the package; no database, no network, nothing installed on the machine. `acdev build` + `acdev check --platform linux` run in CI on every push. |
-| Runs alone on a clean Dopame OS | ✅ | The built package was pushed into a fresh Dopame OS guest (image `20261203T130147Z`; repeated on 2026-12-07 from a fresh `git clone` on the newest published image `20261205T020004Z` with acdev `1.2.3-ces.2`, Linux x86_64) and used there: every tool ran, `ffmpeg` runs inside the app sandbox. |
-| Every core feature works | ✅ | The four core features below, each with steps; 38 end-to-end tests drive the real window. |
+| Fully packaged | Met | Front end, Bun backend, `sharp`, `pdf-lib` and a static `ffmpeg` (`bin/ffmpeg`) are all in the package; no database, no network, nothing installed on the machine. `acdev build` + `acdev check --platform linux` run in CI on every push. |
+| Runs alone on a clean Dopame OS | Met | Built from a fresh `git clone` and pushed into a new guest on the newest published image (`20261205T020004Z`, acdev `1.2.3-ces.2`, Linux x86_64): every tool ran, and `ffmpeg` runs inside the app sandbox. See [Verification](#verification). |
+| Every core feature works | Met | The four core features below, each with steps; 38 end-to-end tests drive the real window. |
 
-**2 · Quality "excellent" (all four needed)**
+### 2. Quality "excellent" (all four needed)
 
-| Condition | | Evidence |
+| Condition | Status | Evidence |
 |---|:-:|---|
-| Installs in one go | ✅ | No dependency to add, no file to edit, no command to type; the package opens and works (above). The only thing an installer sees is the app. |
-| Data is not lost | ✅ | (Checked again on the newest image: 24 finished jobs were all still listed after closing and reopening the app.) Job history, finished results and settings survive closing and reopening the app. Checked in the guest: ran a job, switched *Save automatically* on, closed the app, reopened it: the job was still listed as done and the switch was still on. *(Found on the way: the app-data folder is memory-backed in the Dopame app sandbox, so the backend now keeps its data in the app's private folder, see [How it is built](#-how-it-is-built).)* |
-| Runs steadily | ✅ | (Repeated on the newest image `20261205T020004Z`, fresh clone, acdev `1.2.3-ces.2`: two rounds of 12 calls, 24 jobs done, 0 failed, no error or out-of-memory line in the guest log.) The whole feature list was run twice in a row in the guest (24 action calls, 0 failed jobs, nothing odd in the guest log); the 38 end-to-end tests passed three runs in a row; a 1080p conversion peaks at **569 MiB** of the 1 GiB limit; a broken file fails its own job with a readable message and nothing else. |
-| README tells the truth | ✅ | How to use it, how it differs from upstream and the known problems are below. Nothing is listed that does not work. |
+| Installs in one go | Met | No dependency to add, no file to edit, no command to type; the package opens and works (above). The only thing an installer sees is the app. |
+| Data is not lost | Met | Jobs, results and settings survive closing and reopening: in the guest, 24 finished jobs were all listed again after a reopen and the *Save automatically* switch stayed on. The backend keeps its data in a disk-backed folder, because the sandbox's usual data folder is memory-backed ([How it is built](#how-it-is-built)). |
+| Runs steadily | Met | The whole feature list ran twice in a row on the newest image: 24 calls, 24 jobs done, none failed, and no error or out-of-memory line in the guest log. The 38 end-to-end tests pass (three runs in a row), a 1080p conversion peaks at **569 MiB** of the 1 GiB limit, and a broken file fails only its own job, with a readable message. |
+| README tells the truth | Met | How to use it, how it differs from upstream and the known problems are below. Nothing is listed that does not work. |
 
-**3 · Points**
+### 3. Points
 
 | Item | Possible | Self-score | Basis |
 |---|:-:|:-:|---|
 | Difficulty tier (A) | 30 | **30** | Tier fixed by the organisers; counts because the project is "excellent". |
-| Assistant can operate the app (总管能操作) | +10 | **+10** ✅ | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 38 end-to-end tests find everything by role and label only, the same view the assistant gets. The window followed the assistant's calls live (tab switched, jobs and the batch bar appeared) in the [real run](#a-real-run-with-the-assistant). |
-| Assistant can call the app (总管能调用) | +15 | **+15** ✅ | 19 declared actions cover all four core features and every added tool. In the guest the real assistant, given plain-English tasks, found and called them itself (`list_files`, `compress_image`, `merge_pdfs`, `convert_video`, `convert_batch`, `get_status`, `list_jobs`; all ended *ok*); `acdev action` also ran all 19 (24 calls, two rounds). |
+| Assistant can operate the app (总管能操作) | +10 | **+10** | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 38 end-to-end tests find everything by role and label only, the same view the assistant gets. The window followed the assistant's calls live (tab switched, jobs and the batch bar appeared) in the [real run](#a-real-run-with-the-assistant). |
+| Assistant can call the app (总管能调用) | +15 | **+15** | 19 declared actions cover all four core features and every added tool. In the guest the real assistant, given plain-English tasks, found and called them itself (`list_files`, `compress_image`, `merge_pdfs`, `convert_video`, `convert_batch`, `get_status`, `list_jobs`; all ended *ok*); `acdev action` also ran all 19 (24 calls, two rounds). |
 | New features (+5 each, at most +20) | +20 | **+20** | Seven features beyond the core list (below), each with steps and a test; **only four are needed for the cap**. |
 | **Total** | **75** | **75** | |
 
----
-
-## ✨ Features and how to check them
+## Features and how to check them
 
 Open the app. The tool tabs are at the top left, the jobs on the right; the line at the top right says *Live updates on* when the backend is connected. The interface follows the system language (English and 简体中文).
 
@@ -97,15 +93,11 @@ Also in the window, from earlier: **time left** per job and per batch, **Retry**
 </tr>
 </table>
 
----
-
-## 🎬 Recordings
+## Recordings
 
 Recorded in the real runtime (a Dopame OS session on Linux x86_64) by the scripts in `demo/` (`acdev test demo/ui.e2e.ts demo/tools.e2e.ts demo/agent.e2e.ts`; not part of CI), using the picture in `demo/assets/chibi.png`.
 
----
-
-## 🤖 Assistant (总管)
+## Assistant (总管)
 
 **It can operate the window.** Every control is a native, labelled element (buttons, tabs, selects, switches, number and text fields), progress bars are `role="progressbar"` with values, file choosing and dropping use the normal browser paths, and dialogs are labelled. The assistant can open a tool, set options, add files and press *Start*.
 
@@ -195,9 +187,7 @@ Things to say to the assistant:
 
 Numbers may arrive as text from smaller models ("80"); the schemas accept both. Unknown arguments and missing files give a clear error instead of a crash.
 
----
-
-## 🏗 How it is built
+## How it is built
 
 ```mermaid
 flowchart LR
@@ -247,9 +237,7 @@ demo/                   scripts that record the GIFs above
 ```
 </details>
 
----
-
-## 🧪 Verification
+## Verification
 
 | What | Result |
 |---|---|
@@ -258,9 +246,7 @@ demo/                   scripts that record the GIFs above
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
 | Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok, and on 2026-12-07 four more on the newest image, including the approval for a destructive action, denied once and allowed once; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
 
----
-
-## 🔍 Independent review
+## Independent review
 
 Four reviewers each worked on a read-only copy of the code with a checklist taken from open review skills: [zrack/security-audit-skill](https://github.com/zrack/security-audit-skill) (evidence first, a severity and a confidence for every finding, say what was not covered), [tmthang86/testing-skills](https://github.com/tmthang86/testing-skills) ("false greens": tests that pass while proving nothing) and [saizul/testing-qa-skills](https://github.com/saizul/testing-qa-skills) (coverage gaps, mutation checks). Two looked for security and robustness problems, two for weak tests. Every finding was read in the code before it was fixed; none was taken on trust. (The skills themselves were not installed; only their method was used.)
 
@@ -278,9 +264,7 @@ Four reviewers each worked on a read-only copy of the code with a checklist take
 
 **Seen and not changed:** cancelling a picture or PDF job lets it finish its step (it is then marked cancelled, but keeps its slot until it ends); there is no *Origin* check on the local API (whether another web page can reach the backend depends on the runtime, which this review could not see); a hostile video is not limited by size or by what ffmpeg may open, and the bundled ffmpeg is 6.0; two automatic saves at the same moment could choose the same file name; acdev is installed in CI with a pinned version but without a checksum. The review did not run on a real Dopame OS guest and did not read the runtime itself.
 
----
-
-## ⚠️ Known issues and differences from upstream
+## Known issues and differences from upstream
 
 - **Much smaller than upstream.** SnapOtter has more than 200 tools, accounts, an API, pipelines and local AI (background removal, upscaling, OCR). This port has the four core features and seven more tools; there is no sign-in, no REST API for other programs, no pipelines and no AI.
 - **Video playback.** The window does not play videos (H.264 is not available in the runtime); it reports sizes and times, and GIFs are shown.
@@ -289,9 +273,7 @@ Four reviewers each worked on a read-only copy of the code with a checklist take
 - **PDF to images, OCR, compressing a PDF** are not included (no renderer fits in the memory limit).
 - **Results are copies.** Converted files stay inside the app until saved; *Remove* deletes them there (files already saved stay).
 
----
-
-## 🛠 Develop
+## Develop
 
 Use acdev `1.2.3-ces.2`, the version the Star Hunter guide names (`curl -fsSL https://dl.0x00.community/ces/acdev/ces-2/install.sh | sh -s -- --version 1.2.3-ces.2`). All tests below pass with it.
 
@@ -305,6 +287,6 @@ acdev check --platform linux
 acdev build
 ```
 
-## 📄 Licence
+## Licence
 
 AGPL-3.0, like the upstream project (see `LICENSE`). The bundled FFmpeg build is GPL; sources, checksums and the other third-party components are listed in `THIRD_PARTY_NOTICES.md`.
