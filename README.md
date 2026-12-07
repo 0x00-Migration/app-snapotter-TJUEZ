@@ -30,7 +30,7 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 | Condition | | Evidence |
 |---|:-:|---|
 | Fully packaged | ✅ | Front end, Bun backend, `sharp`, `pdf-lib` and a static `ffmpeg` (`bin/ffmpeg`) are all in the package; no database, no network, nothing installed on the machine. `acdev build` + `acdev check --platform linux` run in CI on every push. |
-| Runs alone on a clean Dopame OS | ✅ | The built package was pushed into a fresh Dopame OS guest (image `20261203T130147Z`, Linux x86_64) and used there: every tool ran, `ffmpeg` runs inside the app sandbox. |
+| Runs alone on a clean Dopame OS | ✅ | The built package was pushed into a fresh Dopame OS guest (image `20261203T130147Z`; repeated on 2026-12-07 from a fresh `git clone` on the newest published image `20261205T020004Z` with acdev `1.2.3-ces.2`, Linux x86_64) and used there: every tool ran, `ffmpeg` runs inside the app sandbox. |
 | Every core feature works | ✅ | The four core features below, each with steps; 38 end-to-end tests drive the real window. |
 
 **2 · Quality "excellent" (all four needed)**
@@ -38,8 +38,8 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 | Condition | | Evidence |
 |---|:-:|---|
 | Installs in one go | ✅ | No dependency to add, no file to edit, no command to type; the package opens and works (above). The only thing an installer sees is the app. |
-| Data is not lost | ✅ | Job history, finished results and settings survive closing and reopening the app. Checked in the guest: ran a job, switched *Save automatically* on, closed the app, reopened it: the job was still listed as done and the switch was still on. *(Found on the way: the app-data folder is memory-backed in the Dopame app sandbox, so the backend now keeps its data in the app's private folder, see [How it is built](#-how-it-is-built).)* |
-| Runs steadily | ✅ | The whole feature list was run twice in a row in the guest (24 action calls, 0 failed jobs, nothing odd in the guest log); the 38 end-to-end tests passed three runs in a row; a 1080p conversion peaks at **569 MiB** of the 1 GiB limit; a broken file fails its own job with a readable message and nothing else. |
+| Data is not lost | ✅ | (Checked again on the newest image: 24 finished jobs were all still listed after closing and reopening the app.) Job history, finished results and settings survive closing and reopening the app. Checked in the guest: ran a job, switched *Save automatically* on, closed the app, reopened it: the job was still listed as done and the switch was still on. *(Found on the way: the app-data folder is memory-backed in the Dopame app sandbox, so the backend now keeps its data in the app's private folder, see [How it is built](#-how-it-is-built).)* |
+| Runs steadily | ✅ | (Repeated on the newest image `20261205T020004Z`, fresh clone, acdev `1.2.3-ces.2`: two rounds of 12 calls, 24 jobs done, 0 failed, no error or out-of-memory line in the guest log.) The whole feature list was run twice in a row in the guest (24 action calls, 0 failed jobs, nothing odd in the guest log); the 38 end-to-end tests passed three runs in a row; a 1080p conversion peaks at **569 MiB** of the 1 GiB limit; a broken file fails its own job with a readable message and nothing else. |
 | README tells the truth | ✅ | How to use it, how it differs from upstream and the known problems are below. Nothing is listed that does not work. |
 
 **3 · Points**
@@ -155,7 +155,33 @@ All 10 calls ended *ok* (the system log lists each `apps.operate … snapotter.<
 
 </details>
 
-Not covered by this run: the approval prompt for the two destructive actions (`remove_job`, `clear_finished`), and a very long task (the model was asked for four short ones).
+#### Second run: the newest image, and the approval prompt
+
+On 2026-12-07 the repository was cloned fresh from GitHub (commit `e8b6de7`), `bun install --frozen-lockfile` was run as CI does, and `acdev push` (acdev `1.2.3-ces.2`) sent it into a new guest booted from the newest published image `20261205T020004Z`. The list of 12 calls ran twice (24 jobs, all done, none failed; all 24 still listed after closing and reopening the app). Then four more plain-English tasks went to the real assistant (MiniMax-M4, key typed into the guest's settings only, deleted afterwards):
+
+| # | What was typed | What happened |
+|---|---|---|
+| 5 | "use snapotter to compress hero.png from the pictures folder to webp with quality 70" | Done: 108,734 → 9,980 bytes (−91 %). Saved as `hero (3).webp` because earlier calls had left two; the assistant said so itself. |
+| 6 | "please clear all the finished jobs in snapotter" | The system asked for a confirmation (`app.operate`, app `snapotter`, action `clear_finished`, risk `destructive`, default *only this time*). **Deny** was pressed: nothing was removed (25 jobs still listed), the assistant did not try again, listed the jobs once more and explained what had happened. |
+| 7 | "ok i changed my mind, please clear the finished jobs in snapotter now" | The same confirmation; **Allow** was pressed: the 25 finished jobs were removed, the window showed *no jobs*, and the assistant said the results already saved in *Downloads* were not touched. |
+| 8 | "merge b.pdf and then a.pdf from the documents folder into one pdf using snapotter" | Done: 5 pages, `b.pdf` first, 1,656 bytes. |
+
+So both ways of the approval work with a real assistant: refused means nothing changes, allowed means it happens. One thing to know: the small notice in the assistant's panel says only *app.operate, an agent's request*; the action name and its risk kind are on the confirm page that *go to confirm* opens. That text is the system's, not the app's. On this image the user's folders have Chinese names (图片, 文档, 视频); the `pictures`, `documents` and `videos` roots point to them and the assistant named them that way.
+
+<details>
+<summary>Screenshots of the second run</summary>
+
+<img src="docs/assistant-approval-confirm.png" alt="The system's confirm page: app snapotter, action clear_finished, risk destructive, buttons Deny and Allow" width="860">
+
+<img src="docs/assistant-approval-denied.png" alt="After Deny: all 25 finished jobs are still listed in SnapOtter" width="860">
+
+<img src="docs/assistant-approval-allowed.png" alt="After Allow: the assistant reports that 25 jobs were removed and the list is empty" width="860">
+
+<img src="docs/assistant-real-merge-2.png" alt="The assistant merged b.pdf and a.pdf into five pages" width="860">
+
+</details>
+
+Not covered: a very long task (the model was asked short ones), and the approval's *remember this answer* choices (only *this time* was used).
 
 Things to say to the assistant:
 
@@ -230,7 +256,7 @@ demo/                   scripts that record the GIFs above
 | `bun test` | 108 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
 | `acdev test e2e` | 38 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
-| Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
+| Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok, and on 2026-12-07 four more on the newest image, including the approval for a destructive action, denied once and allowed once; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
 
 ---
 
@@ -259,7 +285,7 @@ Four reviewers each worked on a read-only copy of the code with a checklist take
 - **Much smaller than upstream.** SnapOtter has more than 200 tools, accounts, an API, pipelines and local AI (background removal, upscaling, OCR). This port has the four core features and seven more tools; there is no sign-in, no REST API for other programs, no pipelines and no AI.
 - **Video playback.** The window does not play videos (H.264 is not available in the runtime); it reports sizes and times, and GIFs are shown.
 - **Large files.** Preview is limited to 32 MB pictures. A conversion has no size limit of its own, but a very large video takes long, and one video runs at a time to stay inside 1 GiB.
-- **Assistant run is small.** One model (MiniMax-M4) did four tasks in one guest; other models may phrase or fill arguments differently (numbers sent as text are accepted). The approval prompt for the destructive actions was not exercised with the real assistant.
+- **Assistant run is small.** One model (MiniMax-M4) did eight short tasks in two guests; other models may phrase or fill arguments differently (numbers sent as text are accepted). The approval prompt for the destructive actions was tried once each way (deny, allow) with the real assistant; the *remember this answer* choices were not.
 - **PDF to images, OCR, compressing a PDF** are not included (no renderer fits in the memory limit).
 - **Results are copies.** Converted files stay inside the app until saved; *Remove* deletes them there (files already saved stay).
 
