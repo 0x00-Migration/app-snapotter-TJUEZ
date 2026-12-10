@@ -8,7 +8,7 @@
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
-![Tests](https://img.shields.io/badge/tests-108%20unit%20%2B%2038%20end--to--end-1b7f3b)
+![Tests](https://img.shields.io/badge/tests-109%20unit%20%2B%2039%20end--to--end-1b7f3b)
 ![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)
 
 <img src="docs/demo-images.gif" alt="A batch of four pictures converted to WebP, with an overall progress bar" width="860">
@@ -42,7 +42,7 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 |---|:-:|---|
 | Fully packaged | Met | Front end, Bun backend, `sharp`, `pdf-lib` and a static `ffmpeg` (`bin/ffmpeg`) are all in the package; no database, no network, nothing installed on the machine. `acdev build` + `acdev check --platform linux` run in CI on every push. |
 | Runs alone on a clean Dopame OS | Met | Built from a fresh `git clone` and pushed into a new guest on the newest published image (`20261205T020004Z`, acdev `1.2.3-ces.2`, Linux x86_64): every tool ran, and `ffmpeg` runs inside the app sandbox. See [Verification](#verification). |
-| Every core feature works | Met | The four core features below, each with steps; 38 end-to-end tests drive the real window. |
+| Every core feature works | Met | The four core features below, each with steps; 39 end-to-end tests drive the real window. |
 
 ### 2. Quality "excellent" (all four needed)
 
@@ -50,7 +50,7 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 |---|:-:|---|
 | Installs in one go | Met | No dependency to add, no file to edit, no command to type; the package opens and works (above). The only thing an installer sees is the app. |
 | Data is not lost | Met | Jobs, results and settings survive closing and reopening: in the guest, 24 finished jobs were all listed again after a reopen and the *Save automatically* switch stayed on. The backend keeps its data in a disk-backed folder, because the sandbox's usual data folder is memory-backed ([How it is built](#how-it-is-built)). |
-| Runs steadily | Met | The whole feature list ran twice in a row on the newest image: 24 calls, 24 jobs done, none failed, and no error or out-of-memory line in the guest log. The 38 end-to-end tests pass (three runs in a row), a 1080p conversion peaks at **569 MiB** of the 1 GiB limit, and a broken file fails only its own job, with a readable message. |
+| Runs steadily | Met | The whole feature list ran twice in a row on the newest image: 24 calls, 24 jobs done, none failed, and no error or out-of-memory line in the guest log. The 39 end-to-end tests pass (three runs in a row), a 1080p conversion peaks at **569 MiB** of the 1 GiB limit, and a broken file fails only its own job, with a readable message. |
 | README tells the truth | Met | How to use it, how it differs from upstream and the known problems are below. Nothing is listed that does not work. |
 
 ### 3. Points
@@ -58,7 +58,7 @@ Scored against the rules on the [Star Hunter page](https://0x00.community/zh-CN/
 | Item | Possible | Self-score | Basis |
 |---|:-:|:-:|---|
 | Difficulty tier (A) | 30 | **30** | Tier fixed by the organisers; counts because the project is "excellent". |
-| Assistant can operate the app (总管能操作) | +10 | **+10** | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 38 end-to-end tests find everything by role and label only, the same view the assistant gets. The window followed the assistant's calls live (tab switched, jobs and the batch bar appeared) in the [real run](#a-real-run-with-the-assistant). |
+| Assistant can operate the app (总管能操作) | +10 | **+10** | Every control is a native, labelled element; progress bars are `role="progressbar"` with values; sliders and fields read out as text. The 39 end-to-end tests find everything by role and label only, the same view the assistant gets. The window followed the assistant's calls live (tab switched, jobs and the batch bar appeared) in the [real run](#a-real-run-with-the-assistant). |
 | Assistant can call the app (总管能调用) | +15 | **+15** | 19 declared actions cover all four core features and every added tool. In the guest the real assistant, given plain-English tasks, found and called them itself (`list_files`, `compress_image`, `merge_pdfs`, `convert_video`, `convert_batch`, `get_status`, `list_jobs`; all ended *ok*); `acdev action` also ran all 19 (24 calls, two rounds). |
 | New features (+5 each, at most +20) | +20 | **+20** | Seven features beyond the core list (below), each with steps and a test; **only four are needed for the cap**. |
 | **Total** | **75** | **75** | |
@@ -254,8 +254,8 @@ demo/                   scripts that record the GIFs above
 
 | What | Result |
 |---|---|
-| `bun test` | 108 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
-| `acdev test e2e` | 38 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
+| `bun test` | 109 unit and API tests: formats, ffmpeg arguments, time and page-range parsing, settings, the HTTP API with real pictures, PDFs and videos, the preview, data-folder choice, ETA, action list. 7 video tests run only on Linux x86_64, where the bundled ffmpeg runs. |
+| `acdev test e2e` | 39 end-to-end tests drive the real window in a fresh, empty session: every tool, drop and picker, PDF ordering, batches and a failing file, auto-save, filter, retry, remove/clear, preview and slider, narrow window and dark mode, real conversions with progress, cancelling, every assistant action, the error cases. Three runs in a row without a failure. |
 | CI | `Check and build` (unit tests, `acdev check --platform linux`, `acdev build`) and `End-to-end tests` on every push. |
 | Dopame OS guest | Package pushed into a fresh guest; 24 action calls in two rounds all succeeded; the real assistant (MiniMax-M4) did four plain-English tasks with 10 calls, all ok, and on 2026-12-07 four more on the newest image, including the approval for a destructive action, denied once and allowed once; close and reopen kept jobs and settings; 1080p conversion peak 569 MiB; no errors for the app in the guest log. |
 
