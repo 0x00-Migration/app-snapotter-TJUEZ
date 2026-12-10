@@ -187,6 +187,12 @@ export function registerActions() {
     },
     list_files: async ({ root, path }) => {
       const clean = cleanPath(path ?? '')
+      if (root === 'samples') {
+        const response = await fetch('/api/samples')
+        if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { code: 'failed' })
+        const { samples } = await response.json()
+        return { root, path: '', truncated: false, entries: samples.map(({ name, size, kind }) => ({ name, isFolder: false, size, kind })) }
+      }
       const listing = await fs.list(root, clean || '.')
       return {
         root,

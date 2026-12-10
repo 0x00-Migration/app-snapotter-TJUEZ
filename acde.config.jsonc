@@ -67,7 +67,7 @@
     },
     {
       "name": "list_files",
-      "description": "Lists the files and folders inside one of the folders the app may read (documents, pictures, videos, downloads). Each entry has its name, whether it is a folder, its size and, for files, a kind: image, pdf, video or other. Use it to find the files to convert.",
+      "description": "Lists the files and folders inside one of the folders the app may read (documents, pictures, videos, downloads), or the samples bundled with the app (root \"samples\": three pictures, two PDFs and a short video, for trying the tools when there are no files of your own). Each entry has its name, whether it is a folder, its size and, for files, a kind: image, pdf, video or other. Use it to find the files to convert.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -77,9 +77,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -128,9 +129,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -241,9 +243,10 @@
                     "documents",
                     "pictures",
                     "videos",
-                    "downloads"
+                    "downloads",
+                    "samples"
                   ],
-                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                  "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
                 },
                 "path": {
                   "type": "string",
@@ -315,9 +318,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -401,9 +405,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -501,9 +506,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -601,9 +607,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -686,9 +693,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -759,9 +767,10 @@
               "documents",
               "pictures",
               "videos",
-              "downloads"
+              "downloads",
+              "samples"
             ],
-            "description": "The folder the file is in: documents, pictures, videos or downloads."
+            "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
           },
           "path": {
             "type": "string",
@@ -857,9 +866,10 @@
                     "documents",
                     "pictures",
                     "videos",
-                    "downloads"
+                    "downloads",
+                    "samples"
                   ],
-                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                  "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
                 },
                 "path": {
                   "type": "string",
@@ -960,9 +970,10 @@
                     "documents",
                     "pictures",
                     "videos",
-                    "downloads"
+                    "downloads",
+                    "samples"
                   ],
-                  "description": "The folder the file is in: documents, pictures, videos or downloads."
+                  "description": "The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root \"samples\" shows them)."
                 },
                 "path": {
                   "type": "string",

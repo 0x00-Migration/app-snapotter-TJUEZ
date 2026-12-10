@@ -111,6 +111,22 @@ test('window: starts on the image tool, connected, with nothing to do yet', asyn
   await expect(app!.getByText('Nothing running.')).toBeVisible()
 })
 
+test('window: the bundled sample files can be used when there are no files of your own', async ({ app, acde }) => {
+  await app!.getByRole('button', { name: 'Use sample files' }).click()
+  await expect(app!.locator('#message')).toHaveText('Added 3 sample file(s) bundled with the app.')
+  await expect(app!.locator('#staged')).toContainText('sample-photo-1.png')
+  await expect(app!.locator('#staged')).toContainText('sample-photo-3.png')
+  await tab(app, 'Merge PDFs').click()
+  await app!.getByRole('button', { name: 'Use sample files' }).click()
+  await expect(app!.locator('#staged')).toContainText('sample-b.pdf')
+  const listing = await act(acde, 'list_files', { root: 'samples' })
+  const names = listing.entries.map((entry: any) => entry.name)
+  for (const name of ['sample-a.pdf', 'sample-b.pdf', 'sample-photo-2.jpg']) expect(names).toContain(name)
+  const merged = await act(acde, 'merge_pdfs', { files: [{ root: 'samples', path: 'sample-b.pdf' }, { root: 'samples', path: 'sample-a.pdf' }], saveToDownloads: false })
+  expect(merged.status).toBe('done')
+  expect(merged.details.pages).toBe(5)
+})
+
 test('window: the tools switch, and each shows its own settings', async ({ app }) => {
   await tab(app, 'Merge PDFs').click()
   await expect(app!.getByText('Put two or more PDFs into one file')).toBeVisible()

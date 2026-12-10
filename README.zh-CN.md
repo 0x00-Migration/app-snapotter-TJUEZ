@@ -4,7 +4,7 @@
 
 **压缩并转换图片 · 合并、拆分、加页码的 PDF 工具 · 视频转换、截取、转 GIF · 全部在本机完成，每个任务都有实时进度。**
 
-[自评分](#自评分) • [功能与验证](#功能与验证方法) • [总管](#总管助手) • [设计](#设计与实测事实) • [验证](#验证) • [已知问题](#已知问题与和上游的不同) • [English](README.md)
+[验收速查](#验收速查) • [自评分](#自评分) • [功能与验证](#功能与验证方法) • [总管](#总管助手) • [设计](#设计与实测事实) • [验证](#验证) • [已知问题](#已知问题与和上游的不同) • [English](README.md)
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
@@ -17,7 +17,20 @@
 
 把开源文件工具箱 [SnapOtter](https://github.com/snapotter-hq/SnapOtter) 移植到 Dopame OS。这是一次**精简重写，不是搬运代码**：上游需要 Postgres、Redis 和一组 worker（API 约 9.5 万行、前端约 11.8 万行）；而 Dopame 应用只有 1 GiB 内存的一个作用域，所以本移植保留工具和设置，把基础设施换成一个小型 Bun 后端（进程内队列、一个 JSON 状态文件、服务端推送事件 SSE）。
 
-**平台：** Dopame OS，Linux x86_64 · **构建与测试：** acdev `1.2.3-ces.2` · **许可：** AGPL-3.0
+**平台：** Dopame OS，Linux x86_64 · **构建与测试：** acdev `1.2.3-ces.2`（主办方的 `1.2.3-ces.7` 下 CI 也通过） · **许可：** AGPL-3.0
+
+## 验收速查
+
+不需要安装或配置任何东西：打开就能用。如果这台机器上没有自己的图片、PDF 或视频，按“选择文件…”旁边的 **“使用样例文件”**：它会加入当前工具能用的随包样例（三张图片、两个 PDF 或一段短视频）。总管也能用它们：`list_files` 的 root 填 `samples`，之后任何动作都可以用 `{"root":"samples","path":"sample-a.pdf"}`。
+
+| # | 核心功能 | 这样做 | 应当看到 |
+|---|---|---|---|
+| 1 | 上传图片、压缩、转换格式 | 标签“压缩并转换图片” → **“使用样例文件”** → “输出格式”选 **WebP** → **“开始”** | 三个任务完成，各自显示压缩前后的大小和节省比例，例如 `sample-photo-1.png → sample-photo-1.webp` |
+| 2 | 合并两个 PDF | 标签“合并 PDF” → **“使用样例文件”** → **“合并成一个 PDF”** | 一个任务“已完成”：2 个文件，共 5 页 |
+| 3 | 把视频转成另一种格式 | 标签“转换视频” → **“使用样例文件”** → “输出格式”选 **WebM** → **“开始”** | 进度条跟随 ffmpeg 的进度并显示剩余时间，然后“已完成”并显示新大小 |
+| 4 | 批量任务实时进度 | 第 1 步已经把三个文件当作一个批次运行 | 一条总进度条，每个文件各有一条进度条和一行状态，运行中实时更新 |
+
+关闭窗口再打开应用：任务仍然列在那里。每个动作也能在终端里调用，例如 `acdev action snapotter list_files '{"root":"samples"}'`。
 
 ## 自评分
 

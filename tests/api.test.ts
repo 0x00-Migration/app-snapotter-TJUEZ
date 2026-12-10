@@ -404,3 +404,25 @@ describe('a repeated request', () => {
     expect(r2.id).toBe(r1.id)
   })
 })
+
+describe('sample files', () => {
+  test('the samples are made on first request, listed with their kinds, and served', async () => {
+    const { call } = makeApp()
+    const first = (await (await call('GET', '/api/samples')).json()) as { samples: { name: string; size: number; kind: string }[] }
+    const names = first.samples.map((s) => s.name)
+    for (const name of ['sample-photo-1.png', 'sample-photo-2.jpg', 'sample-photo-3.png', 'sample-a.pdf', 'sample-b.pdf']) expect(names).toContain(name)
+    expect(first.samples.filter((s) => s.kind === 'image')).toHaveLength(3)
+    expect(first.samples.filter((s) => s.kind === 'pdf')).toHaveLength(2)
+    if (ffmpegRuns) expect(names).toContain('sample-clip.mp4')
+    for (const sample of first.samples) expect(sample.size).toBeGreaterThan(100)
+    // the second request lists the same files without making them again
+    const second = (await (await call('GET', '/api/samples')).json()) as typeof first
+    expect(second.samples).toEqual(first.samples)
+    const pdfBytes = new Uint8Array(await (await call('GET', '/api/samples/sample-b.pdf')).arrayBuffer())
+    expect((await PDFDocument.load(pdfBytes)).getPageCount()).toBe(3)
+    const png = await (await call('GET', '/api/samples/sample-photo-1.png')).arrayBuffer()
+    expect((await sharp(Buffer.from(png)).metadata()).width).toBe(640)
+    expect((await call('GET', '/api/samples/state.json')).status).toBe(404)
+    expect((await call('GET', '/api/samples/..%2Fstate.json')).status).toBe(404)
+  })
+})

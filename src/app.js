@@ -134,6 +134,7 @@ const fileSource = (file) => ({ name: file.name, size: file.size, file })
 
 /** A file inside a folder the app may use (Documents, Pictures, Videos, Downloads), read with acde:fs. */
 export async function sourceFromRoot(root, path) {
+  if (root === 'samples') return sampleSource(path)
   const { size } = await fs.readRange(root, path, 0, 1)
   return {
     name: path.split('/').pop(),
@@ -218,6 +219,37 @@ export function clearStaged() {
   staged[activeTool] = []
   say('')
   drawStaged()
+}
+
+/** The sample files bundled with the app, as {name,size,kind}. */
+async function listSamples() {
+  const response = await fetch('/api/samples')
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return (await response.json()).samples
+}
+
+async function sampleSource(name) {
+  const response = await fetch(`/api/samples/${encodeURIComponent(name)}`)
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`)
+  return fileSource(new File([await response.blob()], name))
+}
+
+/** Adds the bundled samples of the kind the open tool takes (for a machine that has no files of its own). */
+export async function addSamples() {
+  try {
+    const wanted = TOOL_KIND[activeTool]
+    const names = (await listSamples()).filter((sample) => sample.kind === wanted).map((sample) => sample.name)
+    if (names.length === 0) {
+      say(t('samplesNone', { kind: t(`kind_${wanted}`) }))
+      return { added: 0 }
+    }
+    const result = stage(await Promise.all(names.map(sampleSource)))
+    say(t('samplesAdded', { n: result.added }))
+    return result
+  } catch (error) {
+    say(t('pickFailed', { reason: error.message }))
+    return { added: 0 }
+  }
 }
 
 async function chooseFiles() {
@@ -762,6 +794,7 @@ export function boot() {
   $('#image-mode').addEventListener('change', syncImageMode)
   $('#preview').addEventListener('click', () => void openPreview())
   $('#choose').addEventListener('click', chooseFiles)
+  $('#samples').addEventListener('click', () => void addSamples())
   $('#file-input').addEventListener('change', (event) => {
     stage([...event.target.files].map(fileSource))
     event.target.value = ''

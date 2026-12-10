@@ -13,8 +13,8 @@ const str = (description, extra = {}) => ({ type: 'string', description, ...extr
 // so numbers also accept a numeric string; the page turns it into a number before using it (see coerce in actions.js).
 const num = (description, min, max) => ({ type: ['number', 'string'], description, minimum: min, maximum: max })
 
-const ROOTS = ['documents', 'pictures', 'videos', 'downloads']
-const root = { type: 'string', enum: ROOTS, description: 'The folder the file is in: documents, pictures, videos or downloads.' }
+const ROOTS = ['documents', 'pictures', 'videos', 'downloads', 'samples']
+const root = { type: 'string', enum: ROOTS, description: 'The folder the file is in: documents, pictures, videos, downloads, or samples (small pictures, PDFs and a video bundled with the app for trying it out; list_files with root "samples" shows them).' }
 const path = str('Path of the file inside that folder, for example "holiday/beach.png". Use list_files to see what exists.', { minLength: 1, maxLength: 400 })
 const file = obj({ root, path }, ['root', 'path'])
 const saveToDownloads = { type: 'boolean', description: 'Save the result into the Downloads folder when it is ready (default true).' }
@@ -65,7 +65,7 @@ export const ACTIONS = [
   {
     name: 'list_files',
     description:
-      'Lists the files and folders inside one of the folders the app may read (documents, pictures, videos, downloads). Each entry has its name, whether it is a folder, its size and, for files, a kind: image, pdf, video or other. Use it to find the files to convert.',
+      'Lists the files and folders inside one of the folders the app may read (documents, pictures, videos, downloads), or the samples bundled with the app (root "samples": three pictures, two PDFs and a short video, for trying the tools when there are no files of your own). Each entry has its name, whether it is a folder, its size and, for files, a kind: image, pdf, video or other. Use it to find the files to convert.',
     inputSchema: obj({ root, path: str('Folder inside the root; leave out for the top level.', { maxLength: 400 }) }, ['root']),
     outputSchema: out({ root: { type: 'string' }, path: { type: 'string' }, entries: { type: 'array', items: { type: 'object' } }, truncated: { type: 'boolean' } }),
     annotations: { readOnly: true },

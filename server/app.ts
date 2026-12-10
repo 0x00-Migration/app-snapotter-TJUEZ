@@ -13,11 +13,14 @@
 //   POST   /api/preview?format=&mode=&quality=&targetSizeKb=&maxWidth=   raw image bytes (<= 32 MiB) -> the result as it would be saved,
 //                                      with its sizes in x-input-bytes, x-output-bytes, x-width, x-height, x-note
 //   GET    /api/events                 server-sent events: a snapshot, then every job change
+//   GET    /api/samples                the bundled sample files (made on first request): [{name,size,kind}]
+//   GET    /api/samples/:name          one sample file
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { JobError, compressImage, ffmpegAvailable } from './convert'
 import { MIME } from './formats'
 import type { Store } from './queue'
+import { ensureSamples, readSample } from './samples'
 import { imageSettings, settingsFor } from './settings'
 import { TOOLS, type Tool } from './tools'
 
@@ -145,6 +148,13 @@ export function createApp(store: Store) {
       if (path === '/api/health') return json({ ok: true, app: 'snapotter', ffmpeg: ffmpegAvailable() })
       if (path === '/api/events') return events(request)
       if (path === '/api/preview' && method === 'POST') return await preview(request, url)
+      if (path === '/api/samples' && method === 'GET') return json({ samples: await ensureSamples(store.dir) })
+      if (path.startsWith('/api/samples/') && method === 'GET') {
+        const name = decodeURIComponent(path.slice('/api/samples/'.length))
+        const bytes = readSample(store.dir, name)
+        if (!bytes) throw new JobError(`${name} is not a sample file`, 'not_found')
+        return new Response(bytes, { headers: { 'content-type': MIME[name.split('.').pop()!] ?? 'application/octet-stream', 'content-length': String(bytes.length) } })
+      }
 
       if (path === '/api/uploads' && method === 'POST') {
         const input = await body(request)

@@ -4,7 +4,7 @@
 
 **Compress and convert pictures · merge, split and number PDFs · convert, trim and GIF videos · all on your own computer, with live progress for every job.**
 
-[Self-assessment](#self-assessment) • [Features](#features-and-how-to-check-them) • [Assistant](#assistant-总管) • [Design](#how-it-is-built) • [Verification](#verification) • [Known issues](#known-issues-and-differences-from-upstream) • [中文](README.zh-CN.md)
+[Quick check](#quick-check-for-the-acceptance-run) • [Self-assessment](#self-assessment) • [Features](#features-and-how-to-check-them) • [Assistant](#assistant-总管) • [Design](#how-it-is-built) • [Verification](#verification) • [Known issues](#known-issues-and-differences-from-upstream) • [中文](README.zh-CN.md)
 
 [![Check and build](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/check.yml)
 [![End-to-end tests](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml/badge.svg)](https://github.com/0x00-Migration/app-snapotter-TJUEZ/actions/workflows/e2e.yml)
@@ -17,7 +17,20 @@
 
 A port of [SnapOtter](https://github.com/snapotter-hq/SnapOtter), the open-source file toolkit, to Dopame OS. It is a **lean rewrite, not a copy**: upstream needs Postgres, Redis and a worker fleet (about 95k lines of API and 118k lines of web code); a Dopame app lives in one 1 GiB memory scope, so this port keeps the tools and their settings and replaces the infrastructure with a small Bun backend (an in-process queue, one JSON state file, server-sent events).
 
-**Platform:** Dopame OS, Linux x86_64 · **Built and tested with:** acdev `1.2.3-ces.2` · **Licence:** AGPL-3.0
+**Platform:** Dopame OS, Linux x86_64 · **Built and tested with:** acdev `1.2.3-ces.2` (CI also passes with the organisers' `1.2.3-ces.7`) · **Licence:** AGPL-3.0
+
+## Quick check (for the acceptance run)
+
+Nothing to install or configure: open the app and it works. If the machine has no pictures, PDFs or videos of its own, press **Use sample files** (next to *Choose files…*): it adds the bundled samples the open tool takes (three pictures, two PDFs or a short video). The assistant can use them too: `list_files` with root `samples`, then any action with `{"root":"samples","path":"sample-a.pdf"}`.
+
+| # | Core feature | Do this | You should see |
+|---|---|---|---|
+| 1 | Upload a picture, compress it, convert its format | Tab *Compress & convert images* → **Use sample files** → *Output format* **WebP** → **Start** | Three jobs finish, each with its size before and after and the saving in %, e.g. `sample-photo-1.png → sample-photo-1.webp` |
+| 2 | Merge two PDFs | Tab *Merge PDFs* → **Use sample files** → **Merge into one PDF** | One job *Done*: 2 files, 5 pages |
+| 3 | Convert a video to another format | Tab *Convert video* → **Use sample files** → *Output format* **WebM** → **Start** | The bar follows ffmpeg's progress with the time left, then *Done* with the new size |
+| 4 | Live progress of batch jobs | Step 1 already runs three files as one batch | One overall bar, plus one bar and one status line per file, updating while they run |
+
+Close the window and open the app again: the jobs are still listed. Every action is also callable from a terminal, for example `acdev action snapotter list_files '{"root":"samples"}'`.
 
 ## Self-assessment
 
